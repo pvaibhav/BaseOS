@@ -45,6 +45,8 @@ set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-B/sysroot/usr/lib/aarch64-linux-gnu -L/sysroot/usr/lib/aarch64-linux-gnu -L/sysroot/lib/aarch64-linux-gnu -Wl,--sysroot=/sysroot")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-B/sysroot/usr/lib/aarch64-linux-gnu -L/sysroot/usr/lib/aarch64-linux-gnu -L/sysroot/lib/aarch64-linux-gnu -Wl,--sysroot=/sysroot")
 EOF
 cmake -S Vulkan-Headers -B build-headers -G Ninja -DCMAKE_INSTALL_PREFIX="$B/vkh" >/dev/null
 cmake --install build-headers >/dev/null
@@ -54,9 +56,10 @@ cmake -S Vulkan-Loader -B build-loader -G Ninja -DCMAKE_TOOLCHAIN_FILE="$B/arm64
   -DBUILD_WSI_DIRECTFB_SUPPORT=OFF -DUSE_GAS=OFF -DBUILD_TESTS=OFF
 ninja -C build-loader
 
-LIB=/out/root/usr/lib/aarch64-linux-gnu
-ICD=/out/root/usr/share/vulkan/icd.d
-LIC=/out/root/usr/share/licenses
+STAGE="$B/stage"
+LIB="$STAGE/root/usr/lib/aarch64-linux-gnu"
+ICD="$STAGE/root/usr/share/vulkan/icd.d"
+LIC="$STAGE/root/usr/share/licenses"
 mkdir -p "$LIB" "$ICD" "$LIC/mesa-panvk" "$LIC/vulkan-loader"
 aarch64-linux-gnu-strip -o "$LIB/libvulkan_panfrost.so" panvk/build-arm64/src/panfrost/vulkan/libvulkan_panfrost.so
 aarch64-linux-gnu-strip -o "$LIB/libvulkan.so.1" "$(readlink -f build-loader/loader/libvulkan.so.1)"
@@ -81,3 +84,5 @@ for f in "$LIB/libvulkan_panfrost.so" "$LIB/libvulkan.so.1"; do
   [ "$(printf '%s\nGLIBC_2.31\n' "$need" | sort -V | tail -1)" = GLIBC_2.31 ] \
     || { echo "FATAL: $f needs $need" >&2; exit 1; }
 done
+
+cp -a "$STAGE/root" /out/
