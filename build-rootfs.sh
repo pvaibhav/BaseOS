@@ -293,6 +293,10 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
         | sed "s|^|MISSING for ${f#"$R"}: |" || true
   done > /tmp/closure-report.txt 2>&1 || true
   for so in libvulkan.so.1 libvulkan_panfrost.so; do
+    if ! chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
+        "/usr/lib/aarch64-linux-gnu/$so" 2>/dev/null | grep -q "=>"; then
+      echo "UNRESOLVABLE: /usr/lib/aarch64-linux-gnu/$so"
+    fi
     chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
         "/usr/lib/aarch64-linux-gnu/$so" 2>/dev/null | grep "not found" \
         | sed "s|^|MISSING for $so: |" || true

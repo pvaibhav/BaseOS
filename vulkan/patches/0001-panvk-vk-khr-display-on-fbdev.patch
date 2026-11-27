@@ -145,7 +145,7 @@ new file mode 100644
 index 0000000..fe77869
 --- /dev/null
 +++ b/src/vulkan/wsi/wsi_common_fbdev.c
-@@ -0,0 +1,841 @@
+@@ -0,0 +1,842 @@
 +/*
 + * Copyright 2026 spruceUI
 + * SPDX-License-Identifier: MIT
@@ -825,13 +825,14 @@ index 0000000..fe77869
 +      if (chain->saved)
 +         memcpy(chain->map, chain->saved, chain->map_size);
 +      munmap(chain->map, chain->map_size);
++      if (chain->fd >= 0) {
++         chain->var.yoffset = chain->orig_yoffset;
++         ioctl(chain->fd, FBIOPAN_DISPLAY, &chain->var);
++      }
 +   }
 +   free(chain->saved);
-+   if (chain->fd >= 0) {
-+      chain->var.yoffset = chain->orig_yoffset;
-+      ioctl(chain->fd, FBIOPAN_DISPLAY, &chain->var);
++   if (chain->fd >= 0)
 +      close(chain->fd);
-+   }
 +
 +   for (uint32_t i = 0; i < chain->base.image_count; i++) {
 +      if (chain->images[i].base.image != VK_NULL_HANDLE)

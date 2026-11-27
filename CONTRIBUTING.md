@@ -336,6 +336,8 @@ debugging history out of them. Those belong with the experiment in
 - [Boot files](docs/12-kernel-gzip.md): the faster boot files every model uses,
   and the one-time migration inside a normal `.bosupd` that brings them to
   existing cards
+- [Vulkan](docs/13-vulkan.md): Mesa PanVK on the stock `mali_kbase` driver,
+  drawing to fbdev
 
 The experiments hold the measurements behind the boot changes:
 
