@@ -132,7 +132,9 @@ def selection(q, directory, manifest, digest):
             q.equal(f"{label} {purpose}", matches[0], "attempts", types.index(kind) + 1 if kind else len(types))
     timings = q.array(label, data, "timing_cases")
     actual = [(case.get("type"), case.get("clock_mhz")) for case in timings if isinstance(case, dict)]
-    expected = [(kind, clock) for kind in (3, 7, 8) for clock in (672, 792)]
+    expected = [(3, 672), (3, 792),
+                (7, 360), (7, 672), (7, 792),
+                (8, 360), (8, 672), (8, 792)]
     if (len(actual) != len(timings) or any(type(kind) is not int or type(clock) is not int for kind, clock in actual)
             or sorted(actual) != expected):
         q.error(label, "timing_cases", f"exactly {expected}", actual)

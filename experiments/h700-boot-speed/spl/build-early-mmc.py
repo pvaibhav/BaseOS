@@ -89,8 +89,13 @@ def native_dram(source, header):
         "\t\tphy_init_map0 : phy_init_map1;\n" + old)
     marker = "static const struct dram_para para = {"
     assert body.count(marker) == 1
+    assert "static void mctl_phy_bit_delay_compensation(const struct dram_para *para)" in body
     core.write_text(body[:body.index(marker)] +
-        "void baseos_set_master_priority(void) { mctl_set_master_priority(); }\n")
+        "void baseos_set_master_priority(void) { mctl_set_master_priority(); }\n"
+        "void baseos_apply_bit_delays(const struct dram_para *para) {\n"
+        "\tmctl_phy_bit_delay_compensation(para);\n"
+        "\t(void)readl(SUNXI_DRAM_PHY0_BASE + 0x60);\n"
+        "}\n")
     fields = {"clk": 0, "type": 1, "dx_odt": 2, "dx_dri": 3, "ca_dri": 4,
               "odt_en": 5, "tpr0": 22, "tpr2": 24, "tpr6": 26,
               "tpr10": 27, "tpr11": 28, "tpr12": 29}
@@ -111,7 +116,7 @@ def native_dram(source, header):
         "obj-y += baseos_dram_select.o baseos_dram_retry.o\n" +
         "CFLAGS_baseos_dram_select.o += -DDRAM_NATIVE=1\n" +
         "CFLAGS_dram_sun50i_h616.o += -Dpanic=dram_panic\n" +
-        "CFLAGS_dram_dw_helpers.o += -Dpanic=dram_panic\n" +
+        "CFLAGS_dram_dw_helpers.o += -Dpanic=dram_panic -Dmctl_core_init=baseos_checked_core_init\n" +
         "CFLAGS_dram_helpers.o += -Dpanic=dram_panic\nendif\n")
     makefile = arch / "dram_timings/Makefile"
     makefile.write_text(makefile.read_text() + "\nobj-$(CONFIG_MACH_SUN50I_H616) += h616_ddr3_1333.o h616_lpddr3.o\n")

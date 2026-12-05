@@ -540,9 +540,16 @@ class Diagnostics(unittest.TestCase):
 
     def test_loader_records_are_decoded(self):
         self.native_boot(display=display_record(panel=1, shown=36_000_000))
+        dram = [0] * 32
+        dram[0], dram[1], dram[6], dram[7] = 672, 8, 0x30fa, 0x04000000
+        dram[26], dram[27], dram[28], dram[29] = 0x3c808080, 0x402f6633, 0x1b1f1e1c, 0x06060606
+        (self.root / "sys/firmware/devicetree/base/chosen/baseos,dram-para").write_bytes(
+            struct.pack("<32I", *dram))
         out, _ = self.run_diag()
         self.assertIn("  baseos,native-boot: generation 01020304\n", out)
         self.assertIn("  baseos,boot-display: panel boe, logo lit 1.500 s after power-on, record valid", out)
+        self.assertIn("  baseos,dram-para: LPDDR4 at 672 MHz, layout 0x30fa/0x4000000, "
+                      "tpr6 0x3c808080, tpr10 0x402f6633, tpr11 0x1b1f1e1c, tpr12 0x06060606", out)
         self.assertIn("  baseos,native-timing: first stage 0.100, card read 0.200, files loaded 0.500, second stage "
                       "0.600, kernel unpacked 1.000, device tree ready 1.100, kernel started 1.200 s", out)
         self.assertIn("A fast start reached Linux: yes, this start", out)
