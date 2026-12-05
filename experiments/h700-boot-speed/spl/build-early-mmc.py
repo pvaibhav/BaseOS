@@ -231,6 +231,13 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
     assert body.count("\tsunxi_board_init();") == 1
     body = body.replace("\tsunxi_board_init();", "\tbaseos_early_mmc();\n\tsunxi_board_init();")
     board.write_text(body)
+    # baseos_early_mmc() handles all loading inside board_init_f() and never
+    # returns to U-Boot's FIT loader; dropping the unused FIT/FDT code keeps
+    # the SPL + DST training well inside the 48 KiB SRAM limit.
+    kconfig = source / "arch/arm/mach-sunxi/Kconfig"
+    kbody = kconfig.read_text()
+    assert "\tselect SPL_LOAD_FIT if SPL\n" in kbody
+    kconfig.write_text(kbody.replace("\tselect SPL_LOAD_FIT if SPL\n", ""))
     mount = "/work/" + output.name + "/u-boot-2026.10"
     flags = f"-DBASEOS_BOOT0_FNV=0x{fnv(backup):08x}u" + (" -DBASEOS_DRAM_CONTROL=1" if dram else "")
     if package: flags += f" -DBASEOS_VENDOR_HANDOFF=1 -DBASEOS_TOC_FNV=0x{fnv(package.read_bytes()):08x}u"
@@ -253,7 +260,7 @@ export SOURCE_DATE_EPOCH=1790899200
 cd {mount}
 {resume_command}make CROSS_COMPILE=aarch64-linux-gnu- anbernic_rg35xx_h700_defconfig > ../configure.log 2>&1
 scripts/config --set-val SPL_BSS_START_ADDR 0x30000 --set-val SPL_BSS_MAX_SIZE 0x4000 --enable SPL_MMC_WRITE
-scripts/config --disable AXP_DISABLE_BOOT_ON_POWERON
+scripts/config --disable AXP_DISABLE_BOOT_ON_POWERON --disable SPL_FIT --disable SPL_LOAD_FIT --disable SPL_OF_LIBFDT
 make CROSS_COMPILE=aarch64-linux-gnu- olddefconfig >> ../configure.log 2>&1
 make HOSTCC=/usr/bin/gcc HOSTCXX=/usr/bin/g++ CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS='{flags}' -j8 spl/u-boot-spl.bin > ../build.log 2>&1
 '''

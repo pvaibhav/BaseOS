@@ -108,7 +108,8 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
         machine.reg_write(X[30], 0x55ff0)
         for index in range(18, 30): machine.reg_write(X[index], 0xa50100000000 + index)
         checkpoints, unwinds, calls, voltages = [], [], [], []
-        state = {'active': None, 'complete': False, 'unwinding': False, 'outcome': None}
+        state = {'active': None, 'complete': False, 'unwinding': False, 'outcome': None, 'core_hook': None}
+        hooked_lrs = set()
 
         def word(address):
             return struct.unpack('<I', machine.mem_read(address, 4))[0]
@@ -123,6 +124,9 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 assert tuple(call['reset_writes'][:6]) == RESET_PREFIX, 'core did not reassert complete reset prefix'
                 assert call['phy'] == vendor_expected[call['bank'], sid], 'actual PHY stores differ from vendor instructions'
                 state['complete'] = False
+                if state['core_hook'] is not None:
+                    m.hook_del(state['core_hook'])
+                    state['core_hook'] = None
                 if failure_mode == 'timeout' and call['bank'] != winner:
                     # Poison the in-flight core frame; real panic must recover
                     # the checkpoint's stack, platform reg and callee saves.
@@ -152,8 +156,12 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 state['unwinding'] = False
             if address == symbols['dram_checkpoint']:
                 cur_bank = max(0, word(symbols['dram_probe_attempts']) - 1)
+                lr = m.reg_read(X[30])
                 checkpoints.append({'bank': cur_bank, 'sp': m.reg_read(x.UC_ARM64_REG_SP),
-                    'lr': m.reg_read(X[30]), 'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}})
+                    'lr': lr, 'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}})
+                if lr not in hooked_lrs:
+                    hooked_lrs.add(lr)
+                    m.hook_add(u.UC_HOOK_CODE, code, begin=lr, end=lr)
             elif address == symbols['dram_panic']:
                 state['unwinding'] = True
             elif address == symbols['mctl_core_init']:
@@ -183,6 +191,8 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                         'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}, 'reset_writes': [], 'phy': []}
                 calls.append(call)
                 state['active'] = call
+                if state['core_hook'] is None:
+                    state['core_hook'] = m.hook_add(u.UC_HOOK_CODE, code)
                 for register in RESET_REGISTERS: m.mem_write(register, struct.pack('<I', 0xffffffff))
             elif address == symbols['mctl_auto_detect_dram_size']:
                 m.mem_write(m.reg_read(X[1]), bytes((10, 15, 1, 1)))
@@ -210,8 +220,14 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 call['phy'].append(value)
                 if len(call['phy']) == 27: state['complete'] = True
 
-        machine.hook_add(u.UC_HOOK_CODE, code)
-        machine.hook_add(u.UC_HOOK_MEM_WRITE, write)
+        targets = {0x55ff0} | {symbols[name] for name in (
+            'dram_checkpoint', 'dram_panic', 'mctl_core_init', 'mctl_auto_detect_dram_size',
+            'axp_set_dcdc3', 'mctl_check_memory', 'mctl_await_completion', 'udelay', '__udelay', 'panic')}
+        if 'baseos_apply_bit_delays' in symbols:
+            targets.add(symbols['baseos_apply_bit_delays'])
+        for target in targets:
+            machine.hook_add(u.UC_HOOK_CODE, code, begin=target, end=target)
+        machine.hook_add(u.UC_HOOK_MEM_WRITE, write, begin=0x03000000, end=0x04800200)
         def invalid(m, access, address, size, value, user):
             state['unmapped'] = {'address': hex(address), 'pc': hex(m.reg_read(x.UC_ARM64_REG_PC)),
                 'winner': winner, 'failure_mode': failure_mode, 'sid': hex(sid), 'calls': [call['bank'] for call in calls]}

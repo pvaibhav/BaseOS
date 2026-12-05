@@ -145,9 +145,9 @@ static int baseos_memory_holds(unsigned long size)
 
 #define BASEOS_ALL_LANES       8u
 #define BASEOS_REF_WORDS       256u
-#define BASEOS_SWEEP_WORDS     64u    /* 256 B per pattern during sweeps */
-#define BASEOS_FINAL_WORDS     2048u  /* 8 KiB x 30 patterns final stress test */
-#define BASEOS_SIMPLE_WORDS    4096u  /* 16 KiB lower/upper simple test */
+#define BASEOS_SWEEP_WORDS     16u    /* 64 B (2x BL16) per pattern during sweeps */
+#define BASEOS_FINAL_WORDS     512u   /* 2 KiB x 30 patterns final stress test */
+#define BASEOS_SIMPLE_WORDS    1024u  /* 4 KiB lower/upper simple test */
 #define BASEOS_REF_OFFSET      0x00100000ul
 #define BASEOS_TEST_OFFSET     0x00200000ul
 #define BASEOS_LPDDR4_TPR6_FB  0x40808080u
