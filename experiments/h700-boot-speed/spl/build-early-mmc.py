@@ -89,8 +89,13 @@ def native_dram(source, header):
         "\t\tphy_init_map0 : phy_init_map1;\n" + old)
     marker = "static const struct dram_para para = {"
     assert body.count(marker) == 1
+    assert "static void mctl_phy_bit_delay_compensation(const struct dram_para *para)" in body
     core.write_text(body[:body.index(marker)] +
-        "void baseos_set_master_priority(void) { mctl_set_master_priority(); }\n")
+        "void baseos_set_master_priority(void) { mctl_set_master_priority(); }\n"
+        "void baseos_apply_bit_delays(const struct dram_para *para) {\n"
+        "\tmctl_phy_bit_delay_compensation(para);\n"
+        "\t(void)readl(SUNXI_DRAM_PHY0_BASE + 0x60);\n"
+        "}\n")
     fields = {"clk": 0, "type": 1, "dx_odt": 2, "dx_dri": 3, "ca_dri": 4,
               "odt_en": 5, "tpr0": 22, "tpr2": 24, "tpr6": 26,
               "tpr10": 27, "tpr11": 28, "tpr12": 29}
@@ -111,7 +116,7 @@ def native_dram(source, header):
         "obj-y += baseos_dram_select.o baseos_dram_retry.o\n" +
         "CFLAGS_baseos_dram_select.o += -DDRAM_NATIVE=1\n" +
         "CFLAGS_dram_sun50i_h616.o += -Dpanic=dram_panic\n" +
-        "CFLAGS_dram_dw_helpers.o += -Dpanic=dram_panic\n" +
+        "CFLAGS_dram_dw_helpers.o += -Dpanic=dram_panic -Dmctl_core_init=baseos_checked_core_init\n" +
         "CFLAGS_dram_helpers.o += -Dpanic=dram_panic\nendif\n")
     makefile = arch / "dram_timings/Makefile"
     makefile.write_text(makefile.read_text() + "\nobj-$(CONFIG_MACH_SUN50I_H616) += h616_ddr3_1333.o h616_lpddr3.o\n")
@@ -226,6 +231,13 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
     assert body.count("\tsunxi_board_init();") == 1
     body = body.replace("\tsunxi_board_init();", "\tbaseos_early_mmc();\n\tsunxi_board_init();")
     board.write_text(body)
+    # baseos_early_mmc() handles all loading inside board_init_f() and never
+    # returns to U-Boot's FIT loader; dropping the unused FIT/FDT code keeps
+    # the SPL + DST training well inside the 48 KiB SRAM limit.
+    kconfig = source / "arch/arm/mach-sunxi/Kconfig"
+    kbody = kconfig.read_text()
+    assert "\tselect SPL_LOAD_FIT if SPL\n" in kbody
+    kconfig.write_text(kbody.replace("\tselect SPL_LOAD_FIT if SPL\n", ""))
     mount = "/work/" + output.name + "/u-boot-2026.10"
     flags = f"-DBASEOS_BOOT0_FNV=0x{fnv(backup):08x}u" + (" -DBASEOS_DRAM_CONTROL=1" if dram else "")
     if package: flags += f" -DBASEOS_VENDOR_HANDOFF=1 -DBASEOS_TOC_FNV=0x{fnv(package.read_bytes()):08x}u"
@@ -248,7 +260,7 @@ export SOURCE_DATE_EPOCH=1790899200
 cd {mount}
 {resume_command}make CROSS_COMPILE=aarch64-linux-gnu- anbernic_rg35xx_h700_defconfig > ../configure.log 2>&1
 scripts/config --set-val SPL_BSS_START_ADDR 0x30000 --set-val SPL_BSS_MAX_SIZE 0x4000 --enable SPL_MMC_WRITE
-scripts/config --disable AXP_DISABLE_BOOT_ON_POWERON
+scripts/config --disable AXP_DISABLE_BOOT_ON_POWERON --disable SPL_FIT --disable SPL_LOAD_FIT --disable SPL_OF_LIBFDT
 make CROSS_COMPILE=aarch64-linux-gnu- olddefconfig >> ../configure.log 2>&1
 make HOSTCC=/usr/bin/gcc HOSTCXX=/usr/bin/g++ CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS='{flags}' -j8 spl/u-boot-spl.bin > ../build.log 2>&1
 '''

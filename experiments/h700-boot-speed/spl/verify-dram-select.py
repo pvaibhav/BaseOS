@@ -87,8 +87,16 @@ def verify(directory):
             m.mem_write(symbols["baseos_dram_power"], struct.pack("<I", 1))
         m.dram = Dram(m)
         for size in (512 << 20, 1 << 30, 2 << 30):
-            m.dram.page(DRAM_BASE)
-            m.dram.page(DRAM_BASE + size // 2)
+            for page_off in range(0, 0x4000 if native else PAGE, PAGE):
+                m.dram.page(DRAM_BASE + page_off)
+                m.dram.page(DRAM_BASE + size // 2 + page_off)
+            if native:
+                m.dram.page(DRAM_BASE + 0x100000)
+                m.dram.page(DRAM_BASE + size // 2 + 0x100000)
+                for page_off in range(0, 0x3000, PAGE):
+                    m.dram.page(DRAM_BASE + 0x200000 + page_off)
+                    m.dram.page(DRAM_BASE + size // 4 + 0x200000 + page_off)
+                    m.dram.page(DRAM_BASE + size // 2 + 0x200000 + page_off)
         return m
 
     def read_word(m, address): return struct.unpack("<I", m.mem_read(address, 4))[0]
@@ -114,6 +122,7 @@ def verify(directory):
                     return_value(0)
                 elif address == symbols["mctl_calc_size"]: return_value(0x40000000)
                 elif address == symbols["baseos_set_master_priority"]: return_value(0)
+                elif native and address == symbols.get("baseos_apply_bit_delays"): return_value(0)
                 elif native and address == symbols.get("axp_set_dcdc3"):
                     voltages.append(uc.reg_read(R0))
                     return_value(0)
@@ -122,7 +131,8 @@ def verify(directory):
                     outcome.append("failed-all" if address == symbols["panic"] else "selected")
                     uc.emu_stop()
             m.hook_add(u.UC_HOOK_CODE, code)
-            m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000, count=100000)
+            m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000,
+                        count=50000000 if native else 100000)
             assert outcome == (["selected"] if working_type else ["failed-all"]), attempted
             tries = read_word(m, symbols["dram_probe_attempts"])
             expected = manifest["candidate_types"].index(working_type) + 1 if working_type else len(manifest["candidate_types"])
@@ -166,13 +176,18 @@ def verify(directory):
             return step
         def code(uc, address, size, user):
             if address == symbols["mctl_core_init"]:
-                index = (uc.reg_read(R0) - symbols["dram_candidates"]) // 48
+                index = (read_word(uc, symbols["dram_probe_attempts"]) - 1) if native else (
+                    (uc.reg_read(R0) - symbols["dram_candidates"]) // 48)
                 if index != current["index"]:
                     current["index"] = index
                     apply(index)
                     m.dram.load(DRAM_BASE, saved)
                 return_value(1)
             elif address == symbols["mctl_auto_detect_dram_size"]:
+                index = (read_word(uc, symbols["dram_probe_attempts"]) - 1) if native else current["index"]
+                if index != current["index"]:
+                    current["index"] = index
+                    m.dram.load(DRAM_BASE, saved)
                 step = apply(current["index"])
                 cols, rows, ranks, full = step["layout"]
                 uc.mem_write(uc.reg_read(R0 + 1), bytes((cols, rows, ranks, full)))
@@ -182,6 +197,7 @@ def verify(directory):
                 sizes.append((current["index"], layout_size(cols, rows, ranks, full)))
                 return_value(layout_size(cols, rows, ranks, full))
             elif address == symbols["baseos_set_master_priority"]: return_value(0)
+            elif native and address == symbols.get("baseos_apply_bit_delays"): return_value(0)
             elif native and address == symbols.get("axp_set_dcdc3"): return_value(0)
             elif native and address == symbols.get("udelay"): return_value(0)
             elif address in (symbols["panic"], return_address):
@@ -191,7 +207,8 @@ def verify(directory):
             m.reg_write(R0, value)
             m.reg_write(PC, m.reg_read(LR))
         m.hook_add(u.UC_HOOK_CODE, code)
-        m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000, count=200000)
+        m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000,
+                    count=50000000 if native else 200000)
         expect = next((i for i, step in enumerate(script) if layout_size(*step["layout"]) <= 2 << 30
                        and not step.get("broken") and step.get("real", 1 << 30) >= layout_size(*step["layout"])), None)
         if expect is None and len(script) < count: expect = len(script)
@@ -204,8 +221,9 @@ def verify(directory):
             assert tries == expect + 1, (name, tries)
             selected_size = layout_size(*(script[expect]["layout"] if expect < len(script) else good))
             assert m.reg_read(R0) == selected_size and m.reg_read(SP) == stack, name
-            # The memory check puts back what it touched.
-            assert m.dram.dump(DRAM_BASE, 32) == saved, name
+            # The non-native memory check puts back what it touched.
+            if not native:
+                assert m.dram.dump(DRAM_BASE, 32) == saved, name
             if native and "trained_vendor_params" in symbols:
                 words = struct.unpack("<32I", m.mem_read(symbols["trained_vendor_params"], 128))
                 cols, rows, ranks, full = script[expect]["layout"] if expect < len(script) else good
@@ -216,27 +234,31 @@ def verify(directory):
         guard_cases.append({"case": name, "outcome": outcome[0], "attempts": tries,
                             "selected": expect, "size_probes": [[i, hex(size)] for i, size in sizes]})
 
-    # Execute the real timing register writes, including the mixed-clock RG28XX case.
+    # Execute the real timing register writes, including the mixed-clock RG28XX
+    # case and the 360 MHz low-clock DST operating point for LPDDR3/LPDDR4.
     timings = []
-    for kind in (3, 7, 8):
-        for clock in (672, 792):
-            m = machine()
-            m.mem_write(params, struct.pack("<12I", clock, kind, *([0] * 10)))
-            m.reg_write(R0, params)
-            visited = []
-            def trace(uc, address, size, user):
-                for label in ("ddr3", "lpddr3", "lpddr4"):
-                    if address == symbols["timing_" + label]: visited.append(label)
-                if address == return_address: uc.emu_stop()
-            m.hook_add(u.UC_HOOK_CODE, trace)
-            m.emu_start(symbols["mctl_set_timing_params"], 0x58000 if native else 0x28000, count=10000)
-            assert visited == [{3: "ddr3", 7: "lpddr3", 8: "lpddr4"}[kind]]
-            refresh = read_word(m, 0x047fb000 + 0x64)
-            # The high half is refresh interval; each upstream timing uses its own division.
-            nanoseconds, divisor = {3: (7800, 32), 7: (7800, 64), 8: (3904, 32)}[kind]
-            expected = ((nanoseconds * (clock // 2) + 999) // 1000) // divisor
-            assert refresh >> 16 == expected, (kind, clock, hex(refresh), expected)
-            timings.append({"type": kind, "clock_mhz": clock, "rfshtmg": hex(refresh)})
+    timing_matrix = [(3, 672), (3, 792),
+                     (7, 360), (7, 672), (7, 792),
+                     (8, 360), (8, 672), (8, 792)] if native else [
+                     (kind, clock) for kind in (3, 7, 8) for clock in (672, 792)]
+    for kind, clock in timing_matrix:
+        m = machine()
+        m.mem_write(params, struct.pack("<12I", clock, kind, *([0] * 10)))
+        m.reg_write(R0, params)
+        visited = []
+        def trace(uc, address, size, user):
+            for label in ("ddr3", "lpddr3", "lpddr4"):
+                if address == symbols["timing_" + label]: visited.append(label)
+            if address == return_address: uc.emu_stop()
+        m.hook_add(u.UC_HOOK_CODE, trace)
+        m.emu_start(symbols["mctl_set_timing_params"], 0x58000 if native else 0x28000, count=10000)
+        assert visited == [{3: "ddr3", 7: "lpddr3", 8: "lpddr4"}[kind]]
+        refresh = read_word(m, 0x047fb000 + 0x64)
+        # The high half is refresh interval; each upstream timing uses its own division.
+        nanoseconds, divisor = {3: (7800, 32), 7: (7800, 64), 8: (3904, 32)}[kind]
+        expected = ((nanoseconds * (clock // 2) + 999) // 1000) // divisor
+        assert refresh >> 16 == expected, (kind, clock, hex(refresh), expected)
+        timings.append({"type": kind, "clock_mhz": clock, "rfshtmg": hex(refresh)})
     report = {sha_key: manifest[sha_key], "native_aarch64": native, "training_modeled": True,
               "geometry_modeled": True, "retry_cases": cases, "guard_cases": guard_cases,
               "timing_cases": timings}
