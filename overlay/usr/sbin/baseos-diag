@@ -456,6 +456,18 @@ decode_timing() {
 		}'
 }
 
+decode_dram_para() {
+	file=$1
+	bytes=$(wc -c < "$file" 2>/dev/null | tr -d ' ')
+	[ "${bytes:-0}" -eq 128 ] || { echo "${bytes:-0} bytes, expected 128"; return; }
+	# shellcheck disable=SC2046
+	set -- $(od -An -v -tx4 -N 128 "$file" 2>/dev/null | tr -s ' \n' ' ')
+	[ "$#" -eq 32 ] || { echo "unreadable"; return; }
+	clk=$((0x$1)) type=$((0x$2))
+	shift 6; layout="$(hexs "$1")/$(hexs "$2")"
+	shift 20; echo "$(dram_name "$type") at $clk MHz, layout $layout, tpr6 0x$1, tpr10 0x$2, tpr11 0x$3, tpr12 0x$4"
+}
+
 loader_records() {
 	found=0
 	for prop in "$CHOSEN"/baseos,*; do
@@ -464,6 +476,7 @@ loader_records() {
 		case "$name" in
 		baseos,native-boot) echo "  $name: generation $(short "$(hexof "$prop")")$( [ "$(hexof "$prop")" = "$INSTALLED_GENERATION" ] || echo ", DIFFERENT from the installed one")" ;;
 		baseos,boot-display) echo "  $name: $(decode_display "$prop")" ;;
+		baseos,dram-para) echo "  $name: $(decode_dram_para "$prop")" ;;
 		baseos,native-timing) echo "  $name: $(decode_timing "$prop")" ;;
 		*) echo "  $name: $(wc -c < "$prop") bytes" ;;
 		esac

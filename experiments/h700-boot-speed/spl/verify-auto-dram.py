@@ -31,6 +31,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def dram_cache_tag(words31, sid_words):
+    value = 2166136261
+    for word in (0x44535431, *sid_words, *words31):
+        for shift in (0, 8, 16, 24):
+            value = ((value ^ ((word >> shift) & 0xff)) * 16777619) & 0xffffffff
+    return value or 1
+
+
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -62,7 +70,10 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
     banks = [blob[vendor_base - 0x20000 + i * 128:vendor_base - 0x20000 + (i + 1) * 128] for i in range(count)]
     source_banks = []
     for offset in (0x38, 0x9f4, 0xa74):
-        bank = stock[offset:offset + 128]
+        words = struct.unpack_from('<32I', stock, offset)
+        if words[1] == 8 and words[28] == words[29] == 0:
+            words = words[:28] + (0x1b1f1e1c, 0x06060606) + words[30:]
+        bank = struct.pack('<32I', *words)
         if bank not in source_banks: source_banks.append(bank)
     assert banks == source_banks, 'embedded candidate banks differ from pinned stock banks'
     field_indices = (0, 1, 2, 3, 4, 5, 22, 24, 26, 27, 28, 29)
@@ -94,11 +105,19 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
         machine.mem_map(0x03000000, 0x08000000)
         machine.mem_write(0x03006200, struct.pack('<I', sid))
         machine.mem_write(symbols['baseos_dram_power'], struct.pack('<I', 1))
+        # Map backing DRAM windows for DST reference, stress, and simple tests.
+        dram_base = 0x40000000
+        for offset, length in ((0, 0x4000), (0x100000, 0x1000), (0x200000, 0x3000),
+                               (0x10000000 + 0x200000, 0x3000),
+                               (0x20000000, 0x4000), (0x20000000 + 0x100000, 0x1000),
+                               (0x20000000 + 0x200000, 0x3000)):
+            machine.mem_map(dram_base + offset, length)
         machine.reg_write(x.UC_ARM64_REG_SP, 0x52a00)
         machine.reg_write(X[30], 0x55ff0)
         for index in range(18, 30): machine.reg_write(X[index], 0xa50100000000 + index)
         checkpoints, unwinds, calls, voltages = [], [], [], []
-        state = {'active': None, 'complete': False, 'unwinding': False, 'outcome': None}
+        state = {'active': None, 'complete': False, 'unwinding': False, 'outcome': None, 'core_hook': None}
+        hooked_lrs = set()
 
         def word(address):
             return struct.unpack('<I', machine.mem_read(address, 4))[0]
@@ -113,6 +132,9 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 assert tuple(call['reset_writes'][:6]) == RESET_PREFIX, 'core did not reassert complete reset prefix'
                 assert call['phy'] == vendor_expected[call['bank'], sid], 'actual PHY stores differ from vendor instructions'
                 state['complete'] = False
+                if state['core_hook'] is not None:
+                    m.hook_del(state['core_hook'])
+                    state['core_hook'] = None
                 if failure_mode == 'timeout' and call['bank'] != winner:
                     # Poison the in-flight core frame; real panic must recover
                     # the checkpoint's stack, platform reg and callee saves.
@@ -124,8 +146,13 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 for reg, value in call['callee'].items(): m.reg_write(reg, value)
                 m.reg_write(x.UC_ARM64_REG_SP, call['sp'])
                 m.reg_write(X[30], call['lr'])
+                vref_target_calls = sum(previous['bank'] == call['bank'] and not previous['is_low'] and
+                                        previous['para'][8] == call['para'][8] for previous in calls)
                 successful = call['bank'] == winner or (failure_mode == 'final-core' and
-                    sum(previous['bank'] == call['bank'] for previous in calls) == 1)
+                    ((call['is_low'] or vref_target_calls == 1) if call['is_dst'] else
+                     sum(previous['bank'] == call['bank'] for previous in calls) == 1))
+                if failure_mode == 'final-core' and call['bank'] != winner and call['is_dst'] and not call['is_low'] and not successful:
+                    call['injected_final_fail'] = True
                 returned(int(successful))
                 return
             if state['unwinding'] and address == checkpoints[-1]['lr']:
@@ -136,22 +163,49 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 unwinds.append(saved['bank'])
                 state['unwinding'] = False
             if address == symbols['dram_checkpoint']:
-                checkpoints.append({'bank': len(checkpoints), 'sp': m.reg_read(x.UC_ARM64_REG_SP),
-                    'lr': m.reg_read(X[30]), 'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}})
+                cur_bank = max(0, word(symbols['dram_probe_attempts']) - 1)
+                lr = m.reg_read(X[30])
+                checkpoints.append({'bank': cur_bank, 'sp': m.reg_read(x.UC_ARM64_REG_SP),
+                    'lr': lr, 'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}})
+                if lr not in hooked_lrs:
+                    hooked_lrs.add(lr)
+                    m.hook_add(u.UC_HOOK_CODE, code, begin=lr, end=lr)
             elif address == symbols['dram_panic']:
                 state['unwinding'] = True
             elif address == symbols['mctl_core_init']:
                 pointer = m.reg_read(X[0])
-                assert pointer >= para_base and (pointer - para_base) % 48 == 0
-                bank = (pointer - para_base) // 48
-                assert bank < count and bytes(m.mem_read(pointer, 48)) == parameters[bank]
-                call = {'bank': bank, 'sp': m.reg_read(x.UC_ARM64_REG_SP), 'lr': m.reg_read(X[30]),
+                bank = word(symbols['dram_probe_attempts']) - 1
+                assert 0 <= bank < count
+                got = struct.unpack('<12I', m.mem_read(pointer, 48))
+                base = struct.unpack('<12I', parameters[bank])
+                vendor_words = struct.unpack('<32I', banks[bank])
+                is_dst = bool((vendor_words[30] & 0x800) and (base[9] & (1 << 30)))
+                is_low = is_dst and got[0] == 360
+                if not is_dst:
+                    assert pointer == para_base + bank * 48 and got == base
+                else:
+                    assert got[1:5] == base[1:5] and got[6:8] == base[6:8]
+                    allowed_tpr6 = {base[8]} | ({0x40808080} if base[1] == 8 else set())
+                    assert got[8] in allowed_tpr6
+                    if is_low:
+                        assert got[5] in (0x8888, 0xaaaa, 0xcccc, 0xeeee)
+                        assert got[9] == (base[9] & 0xffff0000)
+                        assert got[10] == (0x10101010 if base[1] == 8 else 0) and got[11] == 0
+                    else:
+                        assert got[0] == base[0] and got[5] == base[5] and got[9] == base[9]
+                        assert (got[10] & ~0x3f3f3f3f) == 0 and (got[11] & ~0x3f3f3f3f) == 0
+                call = {'bank': bank, 'is_dst': is_dst, 'is_low': is_low, 'para': got,
+                        'sp': m.reg_read(x.UC_ARM64_REG_SP), 'lr': m.reg_read(X[30]),
                         'callee': {X[i]: m.reg_read(X[i]) for i in range(18, 30)}, 'reset_writes': [], 'phy': []}
                 calls.append(call)
                 state['active'] = call
+                if state['core_hook'] is None:
+                    state['core_hook'] = m.hook_add(u.UC_HOOK_CODE, code)
                 for register in RESET_REGISTERS: m.mem_write(register, struct.pack('<I', 0xffffffff))
             elif address == symbols['mctl_auto_detect_dram_size']:
                 m.mem_write(m.reg_read(X[1]), bytes((10, 15, 1, 1)))
+                returned(0)
+            elif address == symbols.get('baseos_apply_bit_delays'):
                 returned(0)
             elif address == symbols['axp_set_dcdc3']:
                 voltages.append(m.reg_read(X[0]))
@@ -174,31 +228,64 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 call['phy'].append(value)
                 if len(call['phy']) == 27: state['complete'] = True
 
-        machine.hook_add(u.UC_HOOK_CODE, code)
-        machine.hook_add(u.UC_HOOK_MEM_WRITE, write)
+        targets = {0x55ff0} | {symbols[name] for name in (
+            'dram_checkpoint', 'dram_panic', 'mctl_core_init', 'mctl_auto_detect_dram_size',
+            'axp_set_dcdc3', 'mctl_check_memory', 'mctl_await_completion', 'udelay', '__udelay', 'panic')}
+        if 'baseos_apply_bit_delays' in symbols:
+            targets.add(symbols['baseos_apply_bit_delays'])
+        for target in targets:
+            machine.hook_add(u.UC_HOOK_CODE, code, begin=target, end=target)
+        machine.hook_add(u.UC_HOOK_MEM_WRITE, write, begin=0x03000000, end=0x04800200)
         def invalid(m, access, address, size, value, user):
             state['unmapped'] = {'address': hex(address), 'pc': hex(m.reg_read(x.UC_ARM64_REG_PC)),
                 'winner': winner, 'failure_mode': failure_mode, 'sid': hex(sid), 'calls': [call['bank'] for call in calls]}
             return False
         machine.hook_add(u.UC_HOOK_MEM_INVALID, invalid)
-        try: machine.emu_start(symbols['sunxi_dram_init'], 0x58000, count=500000)
+        try: machine.emu_start(symbols['sunxi_dram_init'], 0x58000, count=200000000)
         except u.UcError as error: raise AssertionError(state.get('unmapped', {'pc': hex(machine.reg_read(x.UC_ARM64_REG_PC))})) from error
         expected_attempts = count if winner < 0 else winner + 1
         assert state['outcome'] == ('failed-all' if winner < 0 else 'selected'), f'bank {winner} did not reach expected outcome'
         assert word(symbols['dram_probe_attempts']) == expected_attempts
         assert word(symbols['dram_probe_selected_type']) == (0 if winner < 0 else manifest['candidate_types'][winner])
-        assert len(checkpoints) == expected_attempts
-        assert unwinds == ([] if failure_mode == 'final-core' else
+        assert len(checkpoints) >= expected_attempts
+        assert sorted(set(unwinds)) == ([] if failure_mode == 'final-core' else
                            list(range(expected_attempts - (winner >= 0)))), unwinds
+        if failure_mode == 'final-core':
+            for losing in range(expected_attempts - (winner >= 0)):
+                vendor_words = struct.unpack('<32I', banks[losing])
+                if not ((vendor_words[30] & 0x800) and (vendor_words[27] & (1 << 30))):
+                    continue
+                vrefs = [vendor_words[26]]
+                if vendor_words[1] == 8 and vendor_words[26] != 0x40808080:
+                    vrefs.append(0x40808080)
+                for vref in vrefs:
+                    vref_targets = [c for c in calls if c['bank'] == losing and not c['is_low'] and c['para'][8] == vref]
+                    assert len(vref_targets) == 2 and vref_targets[1].get('injected_final_fail'), (
+                        losing, hex(vref), len(vref_targets))
         assert voltages == [{3: 1500, 7: 1200, 8: 1100}[kind] for kind in manifest['candidate_types'][:expected_attempts]], 'candidate voltage/type sequence differs'
         assert bytes(machine.mem_read(para_base, 48 * count)) == b''.join(parameters)
         assert bytes(machine.mem_read(vendor_base, 128 * count)) == b''.join(banks)
         if winner >= 0:
             assert machine.reg_read(x.UC_ARM64_REG_SP) == 0x52a00
             assert machine.reg_read(X[0]) == 1 << 30
-            expected = bytearray(banks[winner])
-            struct.pack_into('<II', expected, 24, 0x30fa, 0x04000000)
-            assert bytes(machine.mem_read(symbols['trained_vendor_params'], 128)) == expected, 'winning full vendor parameter block differs'
+            expected = list(struct.unpack('<32I', banks[winner]))
+            expected[6], expected[7] = 0x30fa, 0x04000000
+            if not (expected[30] & 0x801): expected[30] |= 0x6001
+            actual_words = list(struct.unpack('<32I', machine.mem_read(symbols['trained_vendor_params'], 128)))
+            is_dst = bool((expected[30] & 0x800) and (expected[27] & (1 << 30)))
+            if not is_dst:
+                assert actual_words == expected, 'winning full vendor parameter block differs'
+            else:
+                for idx in range(32):
+                    if idx in (26, 28, 29, 31): continue
+                    assert actual_words[idx] == expected[idx], (idx, hex(actual_words[idx]), hex(expected[idx]))
+                allowed_tpr6 = {expected[26]} | ({0x40808080} if expected[1] == 8 else set())
+                assert actual_words[26] in allowed_tpr6
+                assert (actual_words[28] & ~0x3f3f3f3f) == 0 and (actual_words[29] & ~0x3f3f3f3f) == 0
+                assert actual_words[26] == calls[-1]['para'][8]
+                assert actual_words[28] == calls[-1]['para'][10]
+                assert actual_words[29] == calls[-1]['para'][11]
+                assert actual_words[31] == dram_cache_tag(actual_words[:31], (sid, 0, 0, 0))
             for index in range(18, 30): assert machine.reg_read(X[index]) == 0xa50100000000 + index
         results.append({'winner_bank': winner, 'winner_type': manifest['candidate_types'][winner] if winner >= 0 else None,
             'failure_mode': failure_mode, 'sid': hex(sid), 'attempts': expected_attempts,
