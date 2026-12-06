@@ -19,7 +19,9 @@ DECLARE_GLOBAL_DATA_PTR;
 extern int baseos_dram_power;
 extern u32 dram_probe_attempts, dram_probe_selected_type;
 extern const u32 *baseos_selected_vendor_params(void);
+extern void baseos_set_cached_dram(const u32 words[32]);
 extern void sunxi_board_init(void);
+static u32 baseos_dram_cache_sector[128] __aligned(64);
 extern void baseos_checkpoint(struct blk_desc *, u32);
 extern int baseos_native_cache_on(void);
 extern void baseos_native_cache_off(void);
@@ -204,6 +206,11 @@ int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
     if (level != 12 || result[46] != 16) return -1;
     baseos_checkpoint(card, 30);
     baseos_dram_power = 1;
+    if (blk_dread(card, 16, 1, baseos_dram_cache_sector) == 1 &&
+        baseos_dram_cache_sector[1] == 0x4e4f4765u &&
+        baseos_dram_cache_sector[2] == 0x3054422eu &&
+        baseos_dram_cache_sector[4] == 131072u)
+        baseos_set_cached_dram(&baseos_dram_cache_sector[14]);
     sunxi_board_init();
     unsigned int boot_reason, boot_reason_source;
     if (baseos_native_bootreason(&boot_reason, &boot_reason_source)) return -1;

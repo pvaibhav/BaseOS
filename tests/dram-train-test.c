@@ -94,6 +94,9 @@ struct sim_state {
     int in_r2_phase;
     /* Optional corruption on final stress test only (simulates late failure). */
     int fail_final;
+    /* Simulated 128-bit H700 Silicon ID (0x03006200..0x0300620c). */
+    u32 sid[4];
+    int panic_first_core_init;
 
     /* Live controller state programmed by mctl_core_init / baseos_apply_bit_delays. */
     struct dram_para active;
@@ -115,6 +118,10 @@ static void sim_reset(void)
 {
     memset(&sim, 0, sizeof(sim));
     sim.working_type = SUNXI_DRAM_TYPE_LPDDR4;
+    sim.sid[0] = 0x00007c00u;
+    sim.sid[1] = 0xac001089u;
+    sim.sid[2] = 0xc8958872u;
+    sim.sid[3] = 0x000000d2u;
     sim.detected = (struct dram_config){ .cols = 10, .rows = 15, .ranks = 1, .bus_full_width = 1 };
     sim.real_size = 1ul << 30;
     sim.w_glitch_lane = -1;
@@ -228,6 +235,12 @@ static void host_dram_wr64(unsigned long off, u64 val)
     host_dram_wr32(off + 4ul, (u32)(val >> 32));
 }
 
+static u32 host_sid_word(unsigned int idx)
+{
+    assert(idx < 4u);
+    return sim.sid[idx];
+}
+
 /* Mocked U-Boot SPL DRAM primitives. */
 static int axp_set_dcdc3(unsigned int mv)
 {
@@ -291,6 +304,10 @@ static void mctl_auto_detect_dram_size(const struct dram_para *para, struct dram
 static bool mctl_core_init(const struct dram_para *para, const struct dram_config *config)
 {
     sim.core_inits++;
+    if (sim.panic_first_core_init) {
+        sim.panic_first_core_init = 0;
+        dram_panic("cached core init panic");
+    }
     if (para->type != sim.working_type) {
         sim.active_valid = 0;
         return false;
@@ -329,6 +346,9 @@ static bool mctl_core_init(const struct dram_para *para, const struct dram_confi
 
 static unsigned long mctl_calc_size(const struct dram_config *config)
 {
+    /* Upstream mctl_calc_size probes DRAM at 3/4 size to catch 3 GiB aliasing;
+     * calling it before mctl_core_init deadlocks the AXI bus until WDT reset. */
+    assert(sim.active_valid && "mctl_calc_size called before mctl_core_init");
     return (1ul << (config->cols + config->rows + 3)) *
            (config->bus_full_width ? 4ul : 2ul) * config->ranks;
 }
@@ -779,6 +799,110 @@ static void test_aliasing_and_final_failure_rejected(void)
     printf("PASS: aliasing and final verification failure rejected cleanly\n");
 }
 
+static void test_cached_dram_fast_path_skips_dst(void)
+{
+    /* Boot 1: no cache -> runs full DST and produces SID-tagged block. */
+    sim_reset();
+    assert(run_init() == (1ul << 30));
+    u32 saved[32];
+    memcpy(saved, baseos_selected_vendor_params(), sizeof(saved));
+    assert(saved[31] != 0u);
+    assert(sim.bit_delay_writes > 0);
+
+    /* Boot 2: feed cached block on same SID -> skips DST completely! */
+    sim_reset();
+    baseos_set_cached_dram(saved);
+    assert(run_init() == (1ul << 30));
+    assert(sim.core_inits == 1);
+    assert(sim.bit_delay_writes == 0);
+    assert(memcmp(baseos_selected_vendor_params(), saved, sizeof(saved)) == 0);
+    printf("PASS: SID-matched cached DRAM skips DST (1 core init, 0 delay sweeps)\n");
+}
+
+static void test_cached_dram_different_sid_retrains(void)
+{
+    /* Unit A trains shifted eye and saves SID-tagged block. */
+    sim_reset();
+    const int w_dqs[4] = { 7, 8, 8, 7 };
+    const int unit_a_w[4] = { 0x24, 0x29, 0x28, 0x25 };
+    for (int i = 0; i < 4; i++) {
+        sim.w_min[i] = unit_a_w[i] - 2 * w_dqs[i] - 6;
+        sim.w_max[i] = unit_a_w[i] - 2 * w_dqs[i] + 6;
+    }
+    assert(run_init() == (1ul << 30));
+    u32 unit_a_saved[32];
+    memcpy(unit_a_saved, baseos_selected_vendor_params(), sizeof(unit_a_saved));
+    assert(unit_a_saved[28] == 0x25282924u);
+
+    /* Move card to Unit B (normal eye, different SID): must reject cache and retrain! */
+    sim_reset();
+    sim.sid[2] ^= 0x00010000u;
+    baseos_set_cached_dram(unit_a_saved);
+    assert(run_init() == (1ul << 30));
+    assert(sim.bit_delay_writes > 0);
+    const u32 *vp = baseos_selected_vendor_params();
+    assert(vp[28] == 0x1b1f1e1cu && vp[29] == 0x06060606u);
+    assert(vp[31] != 0u && vp[31] != unit_a_saved[31]);
+    printf("PASS: card moved to different SID rejects cache and retrains full DST\n");
+}
+
+static void test_cached_dram_tampered_word_retrains(void)
+{
+    sim_reset();
+    assert(run_init() == (1ul << 30));
+    u32 saved[32];
+    memcpy(saved, baseos_selected_vendor_params(), sizeof(saved));
+    saved[28] ^= 0x01u; /* tamper 1 bit in tpr11 */
+
+    sim_reset();
+    baseos_set_cached_dram(saved);
+    assert(run_init() == (1ul << 30));
+    assert(sim.bit_delay_writes > 0);
+    assert(baseos_selected_vendor_params()[28] == 0x1b1f1e1cu);
+    printf("PASS: tampered cached DRAM block fails tag check and retrains\n");
+}
+
+static void test_cached_dram_failing_memtest_falls_back_to_dst(void)
+{
+    /* Unit trains and caches eye centered at 0x1b1f1e1c. */
+    sim_reset();
+    assert(run_init() == (1ul << 30));
+    u32 saved[32];
+    memcpy(saved, baseos_selected_vendor_params(), sizeof(saved));
+
+    /* Hardware eye drifts so cached 0x1b1f1e1c fails stress check: must fall back to full DST! */
+    sim_reset();
+    const int w_dqs[4] = { 7, 8, 8, 7 };
+    const int drifted[4] = { 0x30, 0x30, 0x30, 0x30 };
+    for (int i = 0; i < 4; i++) {
+        sim.w_min[i] = drifted[i] - 2 * w_dqs[i] - 6;
+        sim.w_max[i] = drifted[i] - 2 * w_dqs[i] + 6;
+    }
+    baseos_set_cached_dram(saved);
+    assert(run_init() == (1ul << 30));
+    assert(sim.bit_delay_writes > 0);
+    const u32 *vp = baseos_selected_vendor_params();
+    assert(vp[28] == 0x30303030u);
+    assert(vp[31] != 0u && vp[31] != saved[31]);
+    printf("PASS: drifted eye failing cached check falls back to full DST\n");
+}
+
+static void test_cached_dram_core_init_panic_falls_back_to_dst(void)
+{
+    sim_reset();
+    assert(run_init() == (1ul << 30));
+    u32 saved[32];
+    memcpy(saved, baseos_selected_vendor_params(), sizeof(saved));
+
+    sim_reset();
+    sim.panic_first_core_init = 1;
+    baseos_set_cached_dram(saved);
+    assert(run_init() == (1ul << 30));
+    assert(sim.bit_delay_writes > 0);
+    assert(baseos_selected_vendor_params()[28] == 0x1b1f1e1cu);
+    printf("PASS: cached mctl_core_init panic unwinds cleanly into full DST\n");
+}
+
 int main(void)
 {
     test_rg35xxplus_recovers_from_bad_factory_delays();
@@ -803,6 +927,11 @@ int main(void)
     test_ref_pattern_wipe_fallback();
     test_ddr3_non_dst_path();
     test_aliasing_and_final_failure_rejected();
-    printf("All 22 DRAM training tests passed.\n");
+    test_cached_dram_fast_path_skips_dst();
+    test_cached_dram_different_sid_retrains();
+    test_cached_dram_tampered_word_retrains();
+    test_cached_dram_failing_memtest_falls_back_to_dst();
+    test_cached_dram_core_init_panic_falls_back_to_dst();
+    printf("All 27 DRAM training tests passed.\n");
     return 0;
 }

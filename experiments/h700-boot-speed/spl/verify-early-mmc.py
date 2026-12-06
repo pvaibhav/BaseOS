@@ -44,6 +44,14 @@ def geometry_model(source):
     return bytes((cols, rows, ranks, full_width)), size, struct.pack("<32I", *words)
 
 
+def dram_cache_tag(words31, sid_words=(0, 0, 0, 0)):
+    value = 2166136261
+    for word in (0x44535431, *sid_words, *words31):
+        for shift in (0, 8, 16, 24):
+            value = ((value ^ ((word >> shift) & 0xff)) * 16777619) & 0xffffffff
+    return value or 1
+
+
 def expected_handoff_parameters(expected_parameters, final_core_para):
     words = list(struct.unpack("<32I", expected_parameters))
     if (words[30] & 0x800) and (words[27] & (1 << 30)):
@@ -51,6 +59,7 @@ def expected_handoff_parameters(expected_parameters, final_core_para):
         words[26] = final_core_para[8]
         words[28] = final_core_para[10]
         words[29] = final_core_para[11]
+        words[31] = dram_cache_tag(words[:31])
     elif not (words[30] & 0x801):
         words[30] |= 0x6001
     return struct.pack("<32I", *words)

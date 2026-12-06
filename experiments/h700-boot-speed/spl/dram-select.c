@@ -143,16 +143,59 @@ static int baseos_memory_holds(unsigned long size)
  * All DRAM addresses stay 8-byte aligned because D-cache/MMU is off in SPL
  * (Device-nGnRnE faults on unaligned 64-bit accesses). */
 
-#define BASEOS_ALL_LANES       8u
-#define BASEOS_REF_WORDS       256u
-#define BASEOS_SWEEP_WORDS     16u    /* 64 B (2x BL16) per pattern during sweeps */
-#define BASEOS_FINAL_WORDS     512u   /* 2 KiB x 30 patterns final stress test */
-#define BASEOS_SIMPLE_WORDS    1024u  /* 4 KiB lower/upper simple test */
-#define BASEOS_REF_OFFSET      0x00100000ul
-#define BASEOS_TEST_OFFSET     0x00200000ul
-#define BASEOS_LPDDR4_TPR6_FB  0x40808080u
-#define BASEOS_LPDDR4_SEED_W   0x1b1f1e1cu
-#define BASEOS_LPDDR4_SEED_R   0x06060606u
+#define BASEOS_ALL_LANES         8u
+#define BASEOS_REF_WORDS         256u
+#define BASEOS_SWEEP_WORDS       128u   /* 512 B per pattern during fallback DST */
+#define BASEOS_CACHE_CHECK_WORDS 32u    /* 128 B x 30 patterns on cached boot */
+#define BASEOS_FINAL_WORDS       2048u  /* 8 KiB x 30 patterns final stress test */
+#define BASEOS_SIMPLE_WORDS      4096u  /* 16 KiB lower/upper simple test */
+#define BASEOS_REF_OFFSET        0x00100000ul
+#define BASEOS_TEST_OFFSET       0x00200000ul
+#define BASEOS_LPDDR4_TPR6_FB    0x40808080u
+#define BASEOS_LPDDR4_SEED_W     0x1b1f1e1cu
+#define BASEOS_LPDDR4_SEED_R     0x06060606u
+#define BASEOS_CACHE_TAG_MAGIC   0x44535431u /* "DST1" */
+
+static u32 baseos_cached_dram[32];
+static int baseos_cached_dram_valid;
+
+void baseos_set_cached_dram(const u32 words[32])
+{
+    for (unsigned int i = 0; i < 32u; i++)
+        baseos_cached_dram[i] = words[i];
+    baseos_cached_dram_valid = 1;
+}
+
+static inline u32 baseos_read_sid_word(unsigned int idx)
+{
+#ifdef BASEOS_DRAM_HOST_TEST
+    return host_sid_word(idx);
+#else
+    return *(volatile u32 *)(0x03006200ul + (unsigned long)idx * 4ul);
+#endif
+}
+
+static u32 baseos_fnv_word(u32 hash, u32 word)
+{
+    for (unsigned int shift = 0; shift < 32u; shift += 8u)
+        hash = (hash ^ ((word >> shift) & 0xffu)) * 16777619u;
+    return hash;
+}
+
+/* Integrity and per-unit binding tag stored in dram_para word 31 (unused by
+ * stock boot0, BL31, and Linux). Binds cached trained delays to this chip's
+ * 128-bit SID and all 31 parameter words so a card moved to another unit or
+ * rewritten by stock automatically re-runs full DST. */
+static u32 baseos_dram_cache_tag(const u32 words[31])
+{
+    u32 hash = 2166136261u;
+    hash = baseos_fnv_word(hash, BASEOS_CACHE_TAG_MAGIC);
+    for (unsigned int i = 0; i < 4u; i++)
+        hash = baseos_fnv_word(hash, baseos_read_sid_word(i));
+    for (unsigned int i = 0; i < 31u; i++)
+        hash = baseos_fnv_word(hash, words[i]);
+    return hash ? hash : 1u;
+}
 
 static inline void baseos_dsb(void)
 {
@@ -523,6 +566,95 @@ static int baseos_dram_train(struct dram_para *trained, const struct dram_config
     baseos_commit_bit_delays(trained);
     return 1;
 }
+
+static int baseos_cached_matches_candidate(const u32 w[32], unsigned int c)
+{
+    const u32 *v = dram_vendor_candidates[c];
+    for (unsigned int i = 0; i < 6u; i++)
+        if (w[i] != v[i]) return 0;
+    for (unsigned int i = 8; i < 26u; i++)
+        if (w[i] != v[i]) return 0;
+    if (w[27] != v[27] || w[30] != v[30]) return 0;
+    if (w[26] != v[26] && !(w[1] == SUNXI_DRAM_TYPE_LPDDR4 && w[26] == BASEOS_LPDDR4_TPR6_FB))
+        return 0;
+    return 1;
+}
+
+/* Fast boot path: reuse sector 16's trained DRAM block when its SID-bound tag,
+ * candidate match, geometry, controller init, 30-pattern stress check, and
+ * 16 KiB simple test all pass. Any mismatch or failure returns 0 so the caller
+ * runs full un-cut DST from scratch. */
+static unsigned long baseos_try_cached_dram(void)
+{
+    if (!baseos_cached_dram_valid) return 0;
+    baseos_cached_dram_valid = 0;
+
+    const u32 *w = baseos_cached_dram;
+    if (!w[31] || w[31] != baseos_dram_cache_tag(w)) return 0;
+    if (!(w[30] & 0x800u) || !(w[27] & BIT(30))) return 0;
+    if ((w[28] & ~0x3f3f3f3fu) || (w[29] & ~0x3f3f3f3fu)) return 0;
+
+    unsigned int match = ARRAY_SIZE(dram_vendor_candidates);
+    for (unsigned int c = 0; c < ARRAY_SIZE(dram_vendor_candidates); c++) {
+        if (baseos_cached_matches_candidate(w, c)) {
+            match = c;
+            break;
+        }
+    }
+    if (match >= ARRAY_SIZE(dram_vendor_candidates)) return 0;
+
+    struct dram_config config = {
+        .cols = (u8)(w[6] & 0xfu),
+        .rows = (u8)((w[6] >> 4) & 0xffu),
+        .ranks = (w[7] & 0x1000u) ? 2u : 1u,
+        .bus_full_width = (w[7] & 1u) ? 0u : 1u,
+    };
+    if (config.cols < 8 || config.cols > 11 || config.rows < 13 || config.rows > 17 ||
+        !baseos_layout_in_window(&config))
+        return 0;
+
+    u64 geom = (1ull << (config.cols + config.rows + 3)) *
+               (config.bus_full_width ? 4u : 2u) * config.ranks;
+    if (!geom || (geom >> 20) > 0x7fffu)
+        return 0;
+
+    u32 expect_p1 = 0x3000u | ((u32)config.rows << 4) | (u32)config.cols;
+    u32 expect_p2 = ((u32)(geom >> 20) << 16) | (config.ranks == 2 ? 0x1000u : 0u) |
+                    (config.bus_full_width ? 0u : 1u);
+    if (w[6] != expect_p1 || w[7] != expect_p2) return 0;
+
+    struct dram_para cached = dram_candidates[match];
+    cached.tpr6 = w[26];
+    cached.tpr11 = w[28];
+    cached.tpr12 = w[29];
+
+    if (dram_checkpoint()) {
+        baseos_panic_on_core_fail = 0;
+        return 0;
+    }
+    baseos_panic_on_core_fail = 0;
+    if (baseos_dram_power) {
+        unsigned int millivolts = cached.type == SUNXI_DRAM_TYPE_LPDDR4 ? 1100 :
+                                  cached.type == SUNXI_DRAM_TYPE_LPDDR3 ? 1200 : 1500;
+        if (axp_set_dcdc3(millivolts)) return 0;
+        udelay(1000);
+    }
+    if (!mctl_core_init(&cached, &config)) return 0;
+    unsigned long size = mctl_calc_size(&config);
+    if (size != (unsigned long)geom) return 0;
+    baseos_set_master_priority();
+    if (!baseos_memory_holds(size) ||
+        baseos_memtest_lane(size, BASEOS_CACHE_CHECK_WORDS, BASEOS_ALL_LANES,
+                            config.bus_full_width ? 1 : 0) != 0 ||
+        !baseos_dram_simple_test(size, BASEOS_SIMPLE_WORDS))
+        return 0;
+
+    for (unsigned int i = 0; i < 32u; i++)
+        trained_vendor_params[i] = w[i];
+    dram_probe_attempts = match + 1u;
+    dram_probe_selected_type = cached.type;
+    return size;
+}
 #endif
 
 void mctl_set_timing_params(const struct dram_para *para)
@@ -543,6 +675,13 @@ unsigned long sunxi_dram_init(void)
     dram_probe_selected_type = 0;
     setbits_le32(SUNXI_PRCM_BASE + CCU_PRCM_RES_CAL_CTRL, BIT(8));
     clrbits_le32(SUNXI_PRCM_BASE + CCU_PRCM_OHMS240, 0x3f);
+#ifdef DRAM_NATIVE
+    unsigned long cached_size = baseos_try_cached_dram();
+    if (cached_size)
+        return cached_size;
+    dram_probe_attempts = 0;
+    dram_probe_selected_type = 0;
+#endif
 
     for (candidate = 0; candidate < ARRAY_SIZE(dram_candidates); candidate++) {
         const struct dram_para *para = &dram_candidates[candidate];
@@ -627,6 +766,7 @@ unsigned long sunxi_dram_init(void)
                 trained_vendor_params[26] = trained.tpr6;
                 trained_vendor_params[28] = trained.tpr11;
                 trained_vendor_params[29] = trained.tpr12;
+                trained_vendor_params[31] = baseos_dram_cache_tag(trained_vendor_params);
                 return size;
             }
         } else {

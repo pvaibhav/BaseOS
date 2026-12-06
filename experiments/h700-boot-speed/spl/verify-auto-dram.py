@@ -31,6 +31,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def dram_cache_tag(words31, sid_words):
+    value = 2166136261
+    for word in (0x44535431, *sid_words, *words31):
+        for shift in (0, 8, 16, 24):
+            value = ((value ^ ((word >> shift) & 0xff)) * 16777619) & 0xffffffff
+    return value or 1
+
+
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -233,7 +241,7 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 'winner': winner, 'failure_mode': failure_mode, 'sid': hex(sid), 'calls': [call['bank'] for call in calls]}
             return False
         machine.hook_add(u.UC_HOOK_MEM_INVALID, invalid)
-        try: machine.emu_start(symbols['sunxi_dram_init'], 0x58000, count=100000000)
+        try: machine.emu_start(symbols['sunxi_dram_init'], 0x58000, count=200000000)
         except u.UcError as error: raise AssertionError(state.get('unmapped', {'pc': hex(machine.reg_read(x.UC_ARM64_REG_PC))})) from error
         expected_attempts = count if winner < 0 else winner + 1
         assert state['outcome'] == ('failed-all' if winner < 0 else 'selected'), f'bank {winner} did not reach expected outcome'
@@ -269,7 +277,7 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 assert actual_words == expected, 'winning full vendor parameter block differs'
             else:
                 for idx in range(32):
-                    if idx in (26, 28, 29): continue
+                    if idx in (26, 28, 29, 31): continue
                     assert actual_words[idx] == expected[idx], (idx, hex(actual_words[idx]), hex(expected[idx]))
                 allowed_tpr6 = {expected[26]} | ({0x40808080} if expected[1] == 8 else set())
                 assert actual_words[26] in allowed_tpr6
@@ -277,6 +285,7 @@ def prove(directory, model, vendor_boot0, sid_values=SID_VALUES):
                 assert actual_words[26] == calls[-1]['para'][8]
                 assert actual_words[28] == calls[-1]['para'][10]
                 assert actual_words[29] == calls[-1]['para'][11]
+                assert actual_words[31] == dram_cache_tag(actual_words[:31], (sid, 0, 0, 0))
             for index in range(18, 30): assert machine.reg_read(X[index]) == 0xa50100000000 + index
         results.append({'winner_bank': winner, 'winner_type': manifest['candidate_types'][winner] if winner >= 0 else None,
             'failure_mode': failure_mode, 'sid': hex(sid), 'attempts': expected_attempts,

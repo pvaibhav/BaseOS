@@ -77,6 +77,7 @@ def verify(directory):
         m = u.Uc(arch, u.UC_MODE_ARM)
         m.mem_map(0x20000, 0x38000 if native else 0x8000)
         m.mem_map(0x03000000, 0x1000)
+        m.mem_map(0x03006000, 0x1000)
         m.mem_map(0x07010000, 0x1000)
         m.mem_map(0x047fb000, 0x2000)
         m.mem_write(0x20000, blob)
@@ -132,7 +133,7 @@ def verify(directory):
                     uc.emu_stop()
             m.hook_add(u.UC_HOOK_CODE, code)
             m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000,
-                        count=50000000 if native else 100000)
+                        count=100000000 if native else 100000)
             assert outcome == (["selected"] if working_type else ["failed-all"]), attempted
             tries = read_word(m, symbols["dram_probe_attempts"])
             expected = manifest["candidate_types"].index(working_type) + 1 if working_type else len(manifest["candidate_types"])
@@ -208,7 +209,7 @@ def verify(directory):
             m.reg_write(PC, m.reg_read(LR))
         m.hook_add(u.UC_HOOK_CODE, code)
         m.emu_start(symbols["sunxi_dram_init"], 0x58000 if native else 0x28000,
-                    count=50000000 if native else 200000)
+                    count=100000000 if native else 200000)
         expect = next((i for i, step in enumerate(script) if layout_size(*step["layout"]) <= 2 << 30
                        and not step.get("broken") and step.get("real", 1 << 30) >= layout_size(*step["layout"])), None)
         if expect is None and len(script) < count: expect = len(script)
