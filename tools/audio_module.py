@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Prepare and verify the out-of-tree H700 modules against pinned vendor kernels.
 
-Three modules are built in one kernel-build run: the speaker-amplifier fix,
-the late USB host controller starter, and the rumble PWM wrapper.
+Four modules are built in one kernel-build run: the speaker-amplifier fix,
+the late USB host controller and sdc1 SDIO starters, and the rumble PWM wrapper.
 
 An import CRC check alone cannot validate private ASoC layouts. profiles.json
 is a reviewed allowlist of exact Images; refreshing firmware requires auditing
@@ -25,7 +25,7 @@ SOURCE = ROOT / 'src/h700-speaker-amp'
 LATE_USB = ROOT / 'src/h700-late-usb'
 RUMBLE_PWM = ROOT / 'src/h700-rumble-pwm'
 # The first name is the audio module; every name is built, checked and shipped.
-MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_rumble_pwm')
+MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm')
 
 
 def digest(blob):
@@ -83,6 +83,7 @@ def prepare(target, output):
         shutil.copyfile(SOURCE / name, module_dir / name)
     # One kbuild directory and one prepared kernel tree serve all modules.
     shutil.copyfile(LATE_USB / 'h700_late_usb.c', module_dir / 'h700_late_usb.c')
+    shutil.copyfile(LATE_USB / 'h700_late_sdc1.c', module_dir / 'h700_late_sdc1.c')
     shutil.copyfile(RUMBLE_PWM / 'h700_rumble_pwm.c', module_dir / 'h700_rumble_pwm.c')
     with (module_dir / 'Makefile').open('a') as makefile:
         makefile.write((LATE_USB / 'Makefile').read_text())

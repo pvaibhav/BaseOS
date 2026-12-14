@@ -114,6 +114,35 @@ __attribute__((noinline)) int baseos_spl_panel(void)
     return (int)panel->panel;
 }
 
+__attribute__((noinline)) int baseos_spl_panel_stream(unsigned panel_id, unsigned count,
+                                                        uint32_t expected_fnv, uint32_t *next,
+                                                        uint32_t *wait_ms, uint64_t *ticks)
+{
+    const struct baseos_native_panel *panel = (void *)BASEOS_NATIVE_PANEL_ADDRESS;
+    uint64_t now = native_ticks();
+    if (baseos_spl_panel() != (int)panel_id) return BASEOS_PANEL_STREAM_NONE;
+    if (panel->reserved || panel->stream_fnv != expected_fnv) return BASEOS_PANEL_STREAM_NONE;
+    if (panel->stream_ticks < panel->ticks[4] || panel->stream_ticks > now) return BASEOS_PANEL_STREAM_NONE;
+    if ((panel_read32(0x0300b124u) & 0xff000fffu) != 0x11000111u ||
+        (panel_read32(0x0300b130u) & 0xc100u) != 0xc100u) return BASEOS_PANEL_STREAM_NONE;
+    if (panel->stream_state == BASEOS_PANEL_STREAM_DONE) {
+        if (panel->stream_next != count || panel->stream_wait_ms) return BASEOS_PANEL_STREAM_NONE;
+        *next = count;
+        *wait_ms = 0;
+        *ticks = panel->stream_ticks;
+        return BASEOS_PANEL_STREAM_DONE;
+    }
+    if (panel->stream_state == BASEOS_PANEL_STREAM_PARTIAL) {
+        if (panel->stream_next > count || !panel->stream_wait_ms ||
+            panel->stream_wait_ms > 1000u) return BASEOS_PANEL_STREAM_NONE;
+        *next = panel->stream_next;
+        *wait_ms = panel->stream_wait_ms;
+        *ticks = panel->stream_ticks;
+        return BASEOS_PANEL_STREAM_PARTIAL;
+    }
+    return BASEOS_PANEL_STREAM_NONE;
+}
+
 __attribute__((noinline)) int baseos_native_display_state(void)
 {
     const struct baseos_native_display *display = (void *)BASEOS_NATIVE_DISPLAY_ADDRESS;
@@ -221,7 +250,7 @@ __attribute__((noinline)) int baseos_prepare_logo(void *tree)
 static int append_chosen(void *tree, const char *name, const void *value, int bytes)
 {
     int chosen = fdt_path_offset(tree, "/chosen");
-    if (chosen < 0 || fdt_getprop(tree, chosen, name, NULL) || bytes > 80 ||
+    if (chosen < 0 || fdt_getprop(tree, chosen, name, NULL) || bytes > 128 ||
         fdt_setprop(tree, chosen, name, value, bytes)) return -1;
     int first = fdt_first_property_offset(tree, chosen), last = first, next, length;
     if (first < 0) return -1;
@@ -229,7 +258,7 @@ static int append_chosen(void *tree, const char *name, const void *value, int by
     if (next != -FDT_ERR_NOTFOUND || !fdt_getprop_by_offset(tree, last, NULL, &length)) return -1;
     unsigned size = 12u + (((unsigned)bytes + 3u) & ~3u);
     unsigned end = (unsigned)last + 12u + (((unsigned)length + 3u) & ~3u);
-    unsigned char property[92];
+    unsigned char property[140];
     unsigned char *start = (unsigned char *)tree + fdt_off_dt_struct(tree) + first;
     memcpy(property, start, size);
     memmove(start, start + size, end - (unsigned)first - size);
@@ -318,7 +347,9 @@ int baseos_prepare_kernel(void)
     if (append_chosen(tree, "baseos,native-boot", record->generation, 32) ||
         append_chosen(tree, "baseos,native-timing", stamps, sizeof(stamps)) ||
         append_chosen(tree, "baseos,boot-display", (void *)BASEOS_NATIVE_DISPLAY_ADDRESS,
-                      sizeof(struct baseos_native_display))) return 11;
+                      sizeof(struct baseos_native_display)) ||
+        append_chosen(tree, "baseos,dram-para", record->dram_words,
+                      sizeof(record->dram_words))) return 11;
 #ifdef BASEOS_NATIVE_DIAGNOSTIC
     volatile uint32_t *proof = (void *)0x4a300100;
     proof[0] = fdt_totalsize(tree);
