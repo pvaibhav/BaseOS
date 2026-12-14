@@ -135,6 +135,7 @@ fi
 # OTG port needs, so the kernel does not spend 0.3 s starting them before init.
 # Load this after native acceptance so the PMIC/display accept wait stays minimal.
 [ ! -f /lib/modules/h700_late_usb.ko ] || /sbin/insmod /lib/modules/h700_late_usb.ko 2>/dev/null &
+[ ! -f /lib/modules/h700_rumble_pwm.ko ] || /sbin/insmod /lib/modules/h700_rumble_pwm.ko 2>/dev/null &
 
 # A freshly updated slot is on trial until a frontend session starts. Count the
 # boots that never got that far and restore the previous slot if this one
