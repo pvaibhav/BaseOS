@@ -151,7 +151,7 @@ static enum hrtimer_restart rumble_timer_fn(struct hrtimer *timer)
 	unsigned long flags;
 
 	spin_lock_irqsave(&state_lock, flags);
-	if (!pwm_active) {
+	if (!pwm_active || hrtimer_is_queued(timer)) {
 		spin_unlock_irqrestore(&state_lock, flags);
 		return HRTIMER_NORESTART;
 	}
@@ -285,9 +285,11 @@ static int rumble_ff_playback(struct input_dev *dev, int effect_id, int value)
 
 	spin_lock_irqsave(&ff_lock, flags);
 	if (value <= 0) {
-		ff_playing_id = -1;
-		cancel_delayed_work(&ff_stop_work);
-		rumble_set_duty(0);
+		if (effect_id == ff_playing_id) {
+			ff_playing_id = -1;
+			cancel_delayed_work(&ff_stop_work);
+			rumble_set_duty(0);
+		}
 	} else {
 		rumble_ff_apply_locked(&dev->ff->effects[effect_id], effect_id);
 	}
