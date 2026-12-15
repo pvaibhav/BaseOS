@@ -9,10 +9,11 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 
 `build-rootfs.sh` combines:
 
-- Static BusyBox and tools that `build-tools.sh` builds: Dropbear, SFTP server,
-  curl with CA certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`,
-  `gptslot`, `axp-off`, `charger-wait`, `boot-clock`, `native-health`,
-  `baseos-regs`, `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
+- Static BusyBox and tools that `build-tools.sh` builds: GNU Bash (`/bin/bash`,
+  while `/bin/sh` stays BusyBox `ash`), Dropbear, SFTP server, curl with CA
+  certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
+  `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-regs`,
+  `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
 - Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
   `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
   `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
@@ -222,7 +223,31 @@ panel rotation, version and build. The `dmenu.bin` model-string stub supports
 frontends that detect hardware through the vendor path. `devices.json` holds
 the device profiles.
 
-## 6. Logs
+## 6. Frontend PortMaster OS contract
+
+BaseOS keeps its rootfs minimal and leaves PortMaster's userspace stack
+(Python, GNU utilities, SDL2 add-ons, game libraries) to the frontend or its
+PortMaster runtime so frontends stay portable across hardware platforms and
+BaseOS OTA images stay small and fast. BaseOS guarantees the OS-level
+primitives that a frontend-owned runtime cannot cleanly fake from a FAT card:
+
+- **`baseos-udevd`**: event-driven input udev daemon populating
+  `/run/udev/data/c13:*` for `event*`/`js*` devices and rebroadcasting
+  `libudev` netlink group-2 hotplug events (`gptokeyb`, USB/BT controllers).
+- **`/bin/bash` + `/dev/fd`**: static GNU Bash 5.2 (`/bin/sh` stays BusyBox)
+  and `/dev/fd` (+ `stdin`/`stdout`/`stderr`) links for `>(...)` process
+  substitution.
+- **Executable `libc.so.6`**: `/lib/aarch64-linux-gnu/libc.so.6` is mode `0755`
+  for glibc version probing on read-only `/`.
+- **Hardware GPU & ARMHF ABI**: 64-bit and 32-bit Mali/EGL/GLES, the ARMHF
+  loader (`/lib/ld-linux-armhf.so.3`) and `lib32/libSDL2-2.0.so.0`, plus
+  `libmali.so.1 -> libmali.so.0` and `lib32/lib{EGL,GLESv2,mali}.so`.
+- **Writable cache & mount primitives**: writable `/root/.cache -> /data/cache`
+  (`XDG_CACHE_HOME=/data/cache`), plus BusyBox `unshare -m` and the vendor
+  kernel's `overlayfs`, `squashfs` (zlib/lz4/lzo/xz), `loop`, `uinput`,
+  `devtmpfs`, and `COMPAT` (ARMHF) support for isolated per-port runtimes.
+
+## 7. Logs
 
 BaseOS boot, session, installer, update and adb diagnostics append to
 `baseos-boot.log` at the root of the active frontend card. Until the card

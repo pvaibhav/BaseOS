@@ -2,6 +2,7 @@
 # Build/fetch the static aarch64 tools for the base OS rootfs:
 #   work/tools/busybox        (Alpine busybox-static: init, ash, mount, insmod,
 #                              udhcpc, hwclock, getty, poweroff, vi, top, ...)
+#   work/tools/bash           (static GNU Bash 5.2 for #!/bin/bash scripts)
 #   work/tools/dropbearmulti  (static dropbear + dropbearkey + dbclient + scp)
 #   work/tools/curl           (static HTTPS client used by RetroAchievements)
 #   work/tools/ca-certificates.crt (TLS trust store)
@@ -44,6 +45,26 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   make -j"$(nproc)" PROGRAMS="dropbear dropbearkey dbclient scp" MULTI=1 >/dev/null
   cp dropbearmulti /out/dropbearmulti
   chmod 755 /out/busybox /out/dropbearmulti
+'
+
+# bash: static GNU Bash 5.2 so hardcoded #!/bin/bash scripts (such as
+# PortMaster ports and frontend helpers) work directly on read-only / without
+# overlayfs hacks; /bin/sh remains BusyBox ash for all BaseOS scripts.
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
+  apk add -q build-base ca-certificates tar gzip
+  BASH_VERSION=5.2.37
+  BASH_SHA256=9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff
+  cd /tmp
+  wget -q "https://ftp.gnu.org/gnu/bash/bash-$BASH_VERSION.tar.gz"
+  echo "$BASH_SHA256  bash-$BASH_VERSION.tar.gz" | sha256sum -c -
+  tar xf "bash-$BASH_VERSION.tar.gz"
+  cd "bash-$BASH_VERSION"
+  ./configure --without-bash-malloc --disable-nls --enable-static-link \
+    CFLAGS="-O2" LDFLAGS="-static" >/dev/null
+  make -j"$(nproc)" >/dev/null
+  strip bash
+  cp bash /out/bash
+  chmod 755 /out/bash
 '
 
 # curl: NextUI's HTTP layer invokes the CLI for RetroAchievements. Build it in
@@ -224,7 +245,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   chmod 755 /out/avahi-daemon
 '
 
-file "$TOOLS/busybox" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
+file "$TOOLS/busybox" "$TOOLS/bash" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
   "$TOOLS/fbsplash" "$TOOLS/gptgrow" "$TOOLS/gptslot" "$TOOLS/sftp-server" \
   "$TOOLS/ewdbd" "$TOOLS/axp-off" "$TOOLS/avahi-daemon" 2>/dev/null || true
 [ -x "$TOOLS/gptslot" ] || { echo "gptslot build did not produce an executable" >&2; exit 1; }
@@ -239,6 +260,9 @@ file "$TOOLS/baseos-udevd" | grep -q "statically linked" \
 [ -x "$TOOLS/baseos-refresh-calibrate" ] || { echo "baseos-refresh-calibrate build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/baseos-refresh-calibrate" | grep -q "statically linked" \
   || { echo "baseos-refresh-calibrate build is not static" >&2; exit 1; }
+[ -x "$TOOLS/bash" ] || { echo "bash build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/bash" | grep -q "statically linked" \
+  || { echo "bash build is not static" >&2; exit 1; }
 [ -x "$TOOLS/curl" ] || { echo "curl build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/curl" | grep -q "statically linked" \
   || { echo "curl build is not static" >&2; exit 1; }

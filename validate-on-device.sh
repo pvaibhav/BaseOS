@@ -91,6 +91,8 @@ chk "baseos-udevd running"               "pidof baseos-udevd"
 chk "udev input DB populated"            "ls /run/udev/data/c13:* >/dev/null 2>&1"
 chk "/dev/fd symlink present"            "test -L /dev/fd"
 chk "libc.so.6 executable"               "test -x /lib/aarch64-linux-gnu/libc.so.6"
+chk "static /bin/bash + >(...) works"    "test -x /bin/bash && [ \"\$(/bin/bash -c 'cat <(echo ok)')\" = ok ] && readlink /bin/sh | grep -q busybox"
+chk "unshare -m + overlayfs mount works" "unshare -m sh -c 'd=\$(mktemp -d) && mkdir -p \"\$d/l\" \"\$d/m\" && echo ok > \"\$d/l/f\" && mount -t overlay overlay -o lowerdir=\"\$d/l:\$d/l\" \"\$d/m\" && grep -qx ok \"\$d/m/f\" && umount \"\$d/m\" && rm -rf \"\$d\"'"
 chk "Weston/lib32 Mali/GLES aliases"     "test -e /usr/lib/libmali.so.1 && test -e /usr/lib32/libEGL.so && test -e /usr/lib32/libGLESv2.so && test -e /usr/lib32/libmali.so"
 if [ -f /lib/modules/snd-usb-audio.ko ]; then
 	chk "USB audio module loaded (snd_usb_audio)" "grep -q '^snd_usb_audio ' /proc/modules"

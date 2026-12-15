@@ -20,7 +20,7 @@ TOOLS="$HERE/work/tools"
 
 [ -f "$WORK/source.json" ] || { echo "missing $WORK/source.json (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
 [ -f "$WORK/stock-harvest.tar" ] || { echo "missing $WORK/stock-harvest.tar (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
-for tool in busybox dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-regs baseos-udevd baseos-refresh-calibrate e2fsck; do
+for tool in busybox bash dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-regs baseos-udevd baseos-refresh-calibrate e2fsck; do
   [ -x "$TOOLS/$tool" ] || { echo "missing $TOOLS/$tool (run build-tools.sh)"; exit 1; }
 done
 BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
@@ -220,7 +220,10 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   cp /tools/sftp-server "$R/usr/libexec/sftp-server"
   chmod 755 "$R/usr/libexec/sftp-server"
 
-  ## 6a. Static curl + CA roots for the NextUI RetroAchievements HTTP client.
+  ## 6a. Static curl + CA roots for the NextUI RetroAchievements HTTP client,
+  ## plus static GNU Bash (/bin/bash) while keeping /bin/sh on BusyBox ash.
+  cp /tools/bash "$R/usr/bin/bash"
+  chmod 755 "$R/usr/bin/bash"
   cp /tools/curl "$R/usr/bin/curl"
   chmod 755 "$R/usr/bin/curl"
   mkdir -p "$R/etc/ssl/certs"
@@ -362,7 +365,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   find "$R/usr/bin" "$R/usr/sbin" "$R/usr/libexec" -type f | while read -r f; do
     head -c4 "$f" | grep -q "^.ELF" || continue
     case "$f" in
-      */busybox|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;
+      */busybox|*/bash|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;
     esac
     if ! chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
         "${f#"$R"}" 2>/dev/null | grep -q "=>"; then
