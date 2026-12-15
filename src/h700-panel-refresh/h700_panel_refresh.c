@@ -160,10 +160,11 @@ static int ensure_stock_captured_locked(void)
 }
 
 /* Wait for TCON0 scanline counter to wrap from active lines back to top of
- * frame (line 0..2), so register updates land cleanly in vertical blanking. */
+ * frame (line 0..2), so register updates land cleanly in vertical blanking.
+ * Budget 250 ms so even 10 Hz (100 ms/frame) wraps cleanly. */
 static int wait_scanline_wrap(u32 vt)
 {
-	unsigned long deadline = jiffies + msecs_to_jiffies(80);
+	unsigned long deadline = jiffies + msecs_to_jiffies(250);
 	u32 line, prev;
 
 	/* First wait until we are well past line 0 (into active region). */

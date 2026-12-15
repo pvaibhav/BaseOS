@@ -40,9 +40,9 @@ All rates are integer **millihertz (`mHz`)** (for example `60000` = `60.000 Hz`,
 | `stock_mhz` | `0444` | Panel's factory stock refresh rate in mHz. |
 | `safe_min_mhz` | `0444` | Conservative universal safe floor (`48000` mHz). |
 | `safe_max_mhz` | `0444` | Conservative no-relock safe ceiling (`min(60500, norelock_max)` mHz — `60137` on RG28XX, `60500` on all other 10 models). |
-| `min_mhz` | `0444` | Currently permitted minimum (`safe_min_mhz` when locked, `30000` when `allow_unsafe=1`). |
-| `max_mhz` | `0444` | Currently permitted maximum (`safe_max_mhz` when locked, `120000` when `allow_unsafe=1`). |
-| `allow_unsafe` | `0644` | `0` (default): enforce `[safe_min_mhz, safe_max_mhz]`. `1`: unlock `30000..120000` mHz for panel limit discovery, high-Hz BFI, or fast-forward testing. |
+| `min_mhz` | `0444` | Currently permitted minimum (`safe_min_mhz` when locked, `10000` when `allow_unsafe=1`). |
+| `max_mhz` | `0444` | Currently permitted maximum (`safe_max_mhz` when locked, `150000` when `allow_unsafe=1`). |
+| `allow_unsafe` | `0644` | `0` (default): enforce `[safe_min_mhz, safe_max_mhz]`. `1`: unlock `10000..150000` mHz for panel limit discovery, 24 Hz cinema, high-Hz BFI, or fast-forward testing. |
 | `revert_ms` | `0644` | Kernel dead-man auto-revert timer in milliseconds (`0`..`60000`). When non-zero, the kernel automatically restores stock timing after `revert_ms` unless cancelled by writing `0`. |
 | `reset` | `0200` | Write `1` to immediately restore exact stock registers and cancel any pending revert timer. |
 | `info` | `0444` | Single-read `KEY=VALUE` snapshot of active state, limits, panel geometry (`WIDTH`, `HEIGHT`, `HT`, `HBP`, `VT`, `VBP`, `VFP`), clocks (`DCLK_DIV`, `PCLK_KHZ`, `PLL_N`, `PLL_SDM_EN`, `PLL_WAVE_BOT`), and raw registers. |
@@ -91,17 +91,20 @@ visually on real hardware.
 Run `baseos-refresh calibrate` (or `/usr/sbin/baseos-refresh-calibrate`) on the
 device or over SSH/ADB:
 
-- Takes an exclusive `EVIOCGRAB` on all `/dev/input/event*` devices and pauses
-  any running frontend (`SIGSTOP`, automatically resumed with `SIGCONT` on exit)
-  so button presses never leak and nothing competes for `/dev/fb0`.
-- Renders a calm, double-buffered visual test to `/dev/fb0` (orientation-aware
-  via `BASEOS_PANEL_ROTATION_CCW`): a single smoothly gliding white bar on a
-  dark track plus a solid 50% gray patch with crisp white text.
+- Takes an exclusive `EVIOCGRAB` on all `/dev/input/event*` devices, pauses
+  any running frontend (`SIGSTOP`, automatically resumed with `SIGCONT` on exit),
+  and snapshots/restores the entire `/dev/fb0` virtual framebuffer + `disp2`
+  crop offset and pre-calibration refresh rate so nothing clashes or flickers
+  during or after calibration.
+- Renders a calm, double-buffered visual test with large (`scale >= 2`) text to
+  `/dev/fb0` (orientation-aware via `BASEOS_PANEL_ROTATION_CCW`): a single
+  smoothly gliding white bar on a dark track plus a solid 50% gray patch.
 - Arms the kernel `revert_ms` dead-man timer (default `7 s`) before every step
   so a blank or garbled panel always snaps back to stock automatically.
-- Binary-searches both upper (`stock..120 Hz`) and lower (`30 Hz..stock`)
-  limits to `0.5 Hz` precision using handheld buttons (`A`=clean, `B`=broken,
-  `MENU/START`=exit) or terminal keys (`y`/`n`/`q`).
+- Binary-searches both upper (`stock..150 Hz`) and lower (`10 Hz..stock`)
+  limits down to `0.01 Hz` precision (or until `[START]` finishes the phase /
+  `[MENU]` aborts) using handheld buttons (`A`=clean, `B`=broken,
+  `START`=done/save, `MENU`=abort) or terminal keys (`y`/`n`/`s`/`q`).
 - Saves both a machine-readable JSON file and a human-readable text summary to
   `/mnt/sdcard/baseos-panel-limits-<target>-<timestamp>.{json,txt}` containing
   device/panel registers and every trial result so users can share their

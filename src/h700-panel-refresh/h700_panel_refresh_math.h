@@ -42,12 +42,12 @@ static inline u64 h700_div_u64(u64 num, u64 den)
 #define H700_SAFE_CAP_MHZ    60500U
 
 /* Hard hardware limits when allow_unsafe=1 (interactive exploration / BFI). */
-#define H700_HARD_MIN_MHZ    30000U
-#define H700_HARD_MAX_MHZ    120000U
-#define H700_PLL_N_MIN       18U
-#define H700_PLL_N_MAX       36U
-#define H700_DCLK_DIV_MIN    4U
-#define H700_DCLK_DIV_MAX    32U
+#define H700_HARD_MIN_MHZ    10000U
+#define H700_HARD_MAX_MHZ    150000U
+#define H700_PLL_N_MIN       14U
+#define H700_PLL_N_MAX       48U
+#define H700_DCLK_DIV_MIN    3U
+#define H700_DCLK_DIV_MAX    96U
 #define H700_VT_MAX          2048U
 #define H700_VFP_MIN         4U
 

@@ -29,7 +29,7 @@ static const struct model_spec MODELS[] = {
 int main(void)
 {
 	const u32 safe_targets[] = { 48000, 50000, 54707, 57732, 59569, 59727, 59826, 60000, 60098 };
-	const u32 unsafe_targets[] = { 30000, 40000, 45000, 65000, 72000, 75000, 85000, 90000, 100000, 110000, 120000 };
+	const u32 unsafe_targets[] = { 10000, 15000, 24000, 30000, 40000, 45000, 65000, 75000, 90000, 100000, 120000, 120310, 135000, 150000 };
 
 	for (size_t i = 0; i < sizeof(MODELS) / sizeof(MODELS[0]); i++) {
 		const struct model_spec *m = &MODELS[i];
@@ -74,9 +74,9 @@ int main(void)
 		assert(h700_solve_refresh(&m->stock, safe_max + 1, false, &sol) < 0);
 		assert(h700_solve_refresh(&m->stock, 75000, false, &sol) < 0);
 
-		/* Unsafe exploration must cover 30..120 Hz cleanly and reject outside hard limits. */
-		assert(h700_solve_refresh(&m->stock, 29999, true, &sol) < 0);
-		assert(h700_solve_refresh(&m->stock, 120001, true, &sol) < 0);
+		/* Unsafe exploration must cover 10..150 Hz cleanly and reject outside hard limits. */
+		assert(h700_solve_refresh(&m->stock, 9999, true, &sol) < 0);
+		assert(h700_solve_refresh(&m->stock, 150001, true, &sol) < 0);
 
 		for (size_t j = 0; j < sizeof(unsafe_targets) / sizeof(unsafe_targets[0]); j++) {
 			u32 tgt = unsafe_targets[j];
@@ -101,7 +101,7 @@ int main(void)
 				return 1;
 			}
 		}
-		printf("PASS %-10s stock=%u mHz safe_max=%u mHz (120Hz -> N=%u div=%u wb=%u actual=%u)\n",
+		printf("PASS %-10s stock=%u mHz safe_max=%u mHz (150Hz -> N=%u div=%u wb=%u actual=%u)\n",
 		       m->name, stock, safe_max, sol.pll_n, sol.div, sol.wave_bot, sol.actual_mhz);
 	}
 	return 0;
