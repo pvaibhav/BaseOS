@@ -53,6 +53,11 @@ if [ -f "$usr_lib_image" ]; then
 fi
 
 /bin/mkdir -p /dev/pts /dev/shm
+# Standard POSIX descriptor links (needed by bash process substitution >(...)).
+[ -e /dev/fd ] || /bin/ln -s /proc/self/fd /dev/fd
+[ -e /dev/stdin ] || /bin/ln -s /proc/self/fd/0 /dev/stdin
+[ -e /dev/stdout ] || /bin/ln -s /proc/self/fd/1 /dev/stdout
+[ -e /dev/stderr ] || /bin/ln -s /proc/self/fd/2 /dev/stderr
 /bin/mount -t devpts -o gid=5,mode=620 devpts /dev/pts
 # debugfs: the sunxi disp2 driver's only display-output control surface is
 # /sys/kernel/debug/dispdbg — it is what switches disp0 between the LCD and the
@@ -136,6 +141,8 @@ fi
 # Load this after native acceptance so the PMIC/display accept wait stays minimal.
 [ ! -f /lib/modules/h700_late_usb.ko ] || /sbin/insmod /lib/modules/h700_late_usb.ko 2>/dev/null &
 [ ! -f /lib/modules/h700_rumble_pwm.ko ] || /sbin/insmod /lib/modules/h700_rumble_pwm.ko 2>/dev/null &
+[ ! -f /lib/modules/h700_panel_refresh.ko ] || /sbin/insmod /lib/modules/h700_panel_refresh.ko 2>/dev/null &
+[ ! -x /usr/sbin/baseos-udevd ] || /usr/sbin/baseos-udevd --daemon >/dev/null 2>&1 &
 # USB audio for kernels built without the driver. A DAC is optional, so load
 # in the background after native acceptance; modules must load in dependency order.
 if [ -f /lib/modules/snd-usb-audio.ko ]; then

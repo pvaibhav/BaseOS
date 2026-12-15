@@ -12,10 +12,11 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 - Static BusyBox and tools that `build-tools.sh` builds: Dropbear, SFTP server,
   curl with CA certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`,
   `gptslot`, `axp-off`, `charger-wait`, `boot-clock`, `native-health`,
-  `baseos-regs`, and `e2fsck`.
+  `baseos-regs`, `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
 - Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
-  `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus `snd-usb-audio.ko` and helpers
-  for models whose stock kernel omits USB audio) and the PanVK Vulkan driver.
+  `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
+  `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
+  and the PanVK Vulkan driver.
 - Vendor userspace that `manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
   ALSA, wireless services, Bluetooth/BlueALSA/D-Bus, timezone data and modules.
 - ARMHF compatibility libraries and loader, including stock fbdev Mali and
@@ -31,10 +32,14 @@ restore.
 
 The rootfs build checks the AArch64 dependency closure and the ARMHF
 loader/libc that `rtk_hciattach` requires. Other ARMHF applications still need
-their own compatibility validation. Shipping `libudev` does not provide a udev
-daemon. The build strips debug data from the GPU module with ABI checks, and
-keeps ARMHF libraries as harvested. See
-[boot performance](09-boot-profiling.md).
+their own compatibility validation. `baseos-udevd` populates `/run/udev/data`
+for input `event*`/`js*` devices and rebroadcasts `libudev` multicast hotplug
+events (group 2) without shipping `systemd-udevd`. `rcS` links `/dev/fd` to
+`/proc/self/fd` and `build-rootfs.sh` marks `libc.so.6` executable for
+PortMaster compatibility. The build strips debug data from the GPU module with
+ABI checks, and keeps ARMHF libraries as harvested. See
+[boot performance](09-boot-profiling.md) and
+[runtime panel refresh rate](14-panel-refresh-rate.md).
 
 ## 2. Runtime layout
 

@@ -240,6 +240,12 @@ if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
 		fi
 		start_diagnostics
 	else
+		# Restore stock panel refresh rate if a prior frontend exited or crashed
+		# while using a custom rate.
+		if [ -w /sys/kernel/baseos_panel/reset ]; then
+			printf '0\n' > /sys/kernel/baseos_panel/allow_unsafe 2>/dev/null || :
+			printf '1\n' > /sys/kernel/baseos_panel/reset 2>/dev/null || :
+		fi
 		log "Frontend started again: $frontend_name$gpu_wait"
 	fi
 	if [ "$LAUNCH_TYPE" = binary ]; then

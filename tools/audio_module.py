@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'src/h700-speaker-amp'
 LATE_USB = ROOT / 'src/h700-late-usb'
 RUMBLE_PWM = ROOT / 'src/h700-rumble-pwm'
+PANEL_REFRESH = ROOT / 'src/h700-panel-refresh'
 # The first name is the audio module; every name is built, checked and shipped.
-MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm')
+MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm', 'h700_panel_refresh')
 
 
 def digest(blob):
@@ -50,7 +51,7 @@ def stamp(target):
     kernel, _, config, _ = inputs(target)
     h = hashlib.sha256(kernel + config)
     for path in (sorted(SOURCE.rglob('*')) + sorted(LATE_USB.rglob('*'))
-                 + sorted(RUMBLE_PWM.rglob('*'))
+                 + sorted(RUMBLE_PWM.rglob('*')) + sorted(PANEL_REFRESH.rglob('*'))
                  + [Path(__file__), ROOT / 'build-audio-module.sh', ROOT / 'tools/kernel_abi.py']):
         if path.is_file():
             h.update(path.name.encode() + b'\0' + path.read_bytes())
@@ -85,9 +86,12 @@ def prepare(target, output):
     shutil.copyfile(LATE_USB / 'h700_late_usb.c', module_dir / 'h700_late_usb.c')
     shutil.copyfile(LATE_USB / 'h700_late_sdc1.c', module_dir / 'h700_late_sdc1.c')
     shutil.copyfile(RUMBLE_PWM / 'h700_rumble_pwm.c', module_dir / 'h700_rumble_pwm.c')
+    shutil.copyfile(PANEL_REFRESH / 'h700_panel_refresh.c', module_dir / 'h700_panel_refresh.c')
+    shutil.copyfile(PANEL_REFRESH / 'h700_panel_refresh_math.h', module_dir / 'h700_panel_refresh_math.h')
     with (module_dir / 'Makefile').open('a') as makefile:
         makefile.write((LATE_USB / 'Makefile').read_text())
         makefile.write((RUMBLE_PWM / 'Makefile').read_text())
+        makefile.write((PANEL_REFRESH / 'Makefile').read_text())
     start = kernel.index(b'Linux version ')
     banner = kernel[start:kernel.index(b'\0', start)].decode()
     names = {'linux_banner': 'LINUX_BANNER', 'sunxi_spk_event': 'SPK_EVENT',

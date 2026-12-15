@@ -20,7 +20,7 @@ TOOLS="$HERE/work/tools"
 
 [ -f "$WORK/source.json" ] || { echo "missing $WORK/source.json (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
 [ -f "$WORK/stock-harvest.tar" ] || { echo "missing $WORK/stock-harvest.tar (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
-for tool in busybox dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-regs e2fsck; do
+for tool in busybox dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-regs baseos-udevd baseos-refresh-calibrate e2fsck; do
   [ -x "$TOOLS/$tool" ] || { echo "missing $TOOLS/$tool (run build-tools.sh)"; exit 1; }
 done
 BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
@@ -101,6 +101,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   install -m 644 /work/audio-module/h700_late_sdc1.ko "$R/usr/lib/modules/h700_late_sdc1.ko"
   # Software PWM wrapper for the AXP2202 boolean moto rumble node; see rcS.
   install -m 644 /work/audio-module/h700_rumble_pwm.ko "$R/usr/lib/modules/h700_rumble_pwm.ko"
+  # Runtime LCD panel refresh-rate control (/sys/kernel/baseos_panel/); see rcS.
+  install -m 644 /work/audio-module/h700_panel_refresh.ko "$R/usr/lib/modules/h700_panel_refresh.ko"
   # Present only for kernels built without the USB audio driver.
   for module in /work/usb-audio/*.ko; do
     [ ! -f "$module" ] || install -m 644 "$module" "$R/usr/lib/modules/"
@@ -254,6 +256,15 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   # Read-only register view for baseos-diag (RTC pair, watchdog, panel strap).
   cp /tools/baseos-regs "$R/usr/sbin/baseos-regs"
   chmod 755 "$R/usr/sbin/baseos-regs"
+  # Minimal static input udev daemon (coldplug + libudev group-2 hotplug).
+  cp /tools/baseos-udevd "$R/usr/sbin/baseos-udevd"
+  chmod 755 "$R/usr/sbin/baseos-udevd"
+  # Interactive visual binary-search refresh-rate calibrator.
+  cp /tools/baseos-refresh-calibrate "$R/usr/sbin/baseos-refresh-calibrate"
+  chmod 755 "$R/usr/sbin/baseos-refresh-calibrate"
+  # PortMaster executes libc.so.6 directly to detect the system glibc version.
+  [ ! -f "$R/usr/lib/aarch64-linux-gnu/libc.so.6" ] \
+    || chmod 755 "$R/usr/lib/aarch64-linux-gnu/libc.so.6"
   # Root filesystem repair for boots without the vendor initramfs, which used
   # to run its own. rcS calls it only when the filesystem has recorded errors.
   cp /tools/e2fsck "$R/usr/sbin/e2fsck"
@@ -343,7 +354,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   find "$R/usr/bin" "$R/usr/sbin" "$R/usr/libexec" -type f | while read -r f; do
     head -c4 "$f" | grep -q "^.ELF" || continue
     case "$f" in
-      */busybox|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-regs|*/e2fsck) continue ;;
+      */busybox|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;
     esac
     if ! chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
         "${f#"$R"}" 2>/dev/null | grep -q "=>"; then

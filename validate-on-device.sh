@@ -2,20 +2,32 @@
 # Post-flash functional validation for the base OS, run from the Mac against
 # a booted device (enable WiFi in NextUI settings first, or use serial).
 #
-# Usage: ./validate-on-device.sh <target> <device-ip> [root-password]
+# Usage: ./validate-on-device.sh <target> <device-ip|adb:serial> [root-password]
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TARGET="${1:?usage: validate-on-device.sh <target> <device-ip> [password]}"
-IP="${2:?usage: validate-on-device.sh <target> <device-ip> [password]}"
+TARGET="${1:?usage: validate-on-device.sh <target> <device-ip|adb:serial> [password]}"
+IP="${2:?usage: validate-on-device.sh <target> <device-ip|adb:serial> [password]}"
 PW="${3:-root}"
 eval "$(python3 "$HERE/tools/device_profile.py" shell "$TARGET")"
 
-sshpass -p "$PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@$IP" \
-	env BASEOS_EXPECTED_TARGET="$TARGET" BASEOS_EXPECTED_WIFI="$PROFILE_WIFI" \
-	    BASEOS_EXPECTED_ROTATION="$PROFILE_PANEL_ROTATION_CCW" \
-	    BASEOS_EXPECTED_PANEL_WIDTH="$PROFILE_BOOTLOGO_WIDTH" \
-	    BASEOS_EXPECTED_PANEL_HEIGHT="$PROFILE_BOOTLOGO_HEIGHT" sh -s <<'REMOTE'
+run_remote() {
+	case "$IP" in
+		adb:*)
+			adb -s "${IP#adb:}" shell \
+				"env BASEOS_EXPECTED_TARGET='$TARGET' BASEOS_EXPECTED_WIFI='$PROFILE_WIFI' BASEOS_EXPECTED_ROTATION='$PROFILE_PANEL_ROTATION_CCW' BASEOS_EXPECTED_PANEL_WIDTH='$PROFILE_BOOTLOGO_WIDTH' BASEOS_EXPECTED_PANEL_HEIGHT='$PROFILE_BOOTLOGO_HEIGHT' sh -s"
+			;;
+		*)
+			sshpass -p "$PW" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "root@$IP" \
+				env BASEOS_EXPECTED_TARGET="$TARGET" BASEOS_EXPECTED_WIFI="$PROFILE_WIFI" \
+				    BASEOS_EXPECTED_ROTATION="$PROFILE_PANEL_ROTATION_CCW" \
+				    BASEOS_EXPECTED_PANEL_WIDTH="$PROFILE_BOOTLOGO_WIDTH" \
+				    BASEOS_EXPECTED_PANEL_HEIGHT="$PROFILE_BOOTLOGO_HEIGHT" sh -s
+			;;
+	esac
+}
+
+run_remote <<'REMOTE'
 pass=0; fail=0
 ok()   { echo "PASS: $1"; pass=$((pass+1)); }
 bad()  { echo "FAIL: $1"; fail=$((fail+1)); }
@@ -73,6 +85,12 @@ chk "thermal zones"                    "test -r /sys/class/thermal/thermal_zone0
 chk "deep sleep available (mem)"       "grep -q mem /sys/power/state"
 chk "rumble sysfs (moto)"              "test -w /sys/class/power_supply/axp2202-battery/moto"
 chk "rumble PWM module loaded (h700_rumble_pwm)" "grep -q h700_rumble_pwm /proc/modules"
+chk "panel refresh module loaded (h700_panel_refresh)" "grep -q h700_panel_refresh /proc/modules"
+chk "panel refresh sysfs active"         "test -w /sys/kernel/baseos_panel/refresh_mhz"
+chk "baseos-udevd running"               "pidof baseos-udevd"
+chk "udev input DB populated"            "ls /run/udev/data/c13:* >/dev/null 2>&1"
+chk "/dev/fd symlink present"            "test -L /dev/fd"
+chk "libc.so.6 executable"               "test -x /lib/aarch64-linux-gnu/libc.so.6"
 if [ -f /lib/modules/snd-usb-audio.ko ]; then
 	chk "USB audio module loaded (snd_usb_audio)" "grep -q '^snd_usb_audio ' /proc/modules"
 fi

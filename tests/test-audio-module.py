@@ -67,6 +67,11 @@ class AudioModuleTests(unittest.TestCase):
         self.rumble_pwm.mkdir()
         (self.rumble_pwm / 'h700_rumble_pwm.c').write_text('/* rumble */\n')
         (self.rumble_pwm / 'Makefile').write_text('obj-m += h700_rumble_pwm.o\n')
+        self.panel_refresh = root / 'panel_refresh'
+        self.panel_refresh.mkdir()
+        (self.panel_refresh / 'h700_panel_refresh.c').write_text('/* panel */\n')
+        (self.panel_refresh / 'h700_panel_refresh_math.h').write_text('/* math */\n')
+        (self.panel_refresh / 'Makefile').write_text('obj-m += h700_panel_refresh.o\n')
         self.output = root / 'out'
         (self.output / 'module').mkdir(parents=True)
         self.config = b'CONFIG_ARM64=y\n'
@@ -81,6 +86,7 @@ class AudioModuleTests(unittest.TestCase):
                         patch.object(audio, 'SOURCE', self.source),
                         patch.object(audio, 'LATE_USB', self.late_usb),
                         patch.object(audio, 'RUMBLE_PWM', self.rumble_pwm),
+                        patch.object(audio, 'PANEL_REFRESH', self.panel_refresh),
                         patch.object(audio.kernel_abi, 'load_inputs',
                                      return_value=(self.kernel, {'vendor.ko': vendor})),
                         patch.object(audio.kernel_abi, 'exported_crcs',
