@@ -10,7 +10,7 @@ if python3 "$HERE/tools/usb_audio_modules.py" current "$TARGET"; then
 fi
 BUILD="$(python3 "$HERE/tools/usb_audio_modules.py" prepare "$TARGET")"
 if [ -n "$BUILD" ]; then
-  rm -f "$BUILD"/*.ko
+  rm -f "$BUILD"/*.ko "$BUILD/.built"
   CACHE="$HERE/work/audio-build"
   mkdir -p "$CACHE"
   # Same pinned compiler and kernel source as build-audio-module.sh.

@@ -86,11 +86,14 @@ def symvers(kernel, modules):
                    for name, crc in sorted(exports.items()))
 
 
-def build_dir(config):
+def build_dir(config, symvers_text=None):
     h = hashlib.sha256(config)
     for path in tool_files():
         h.update(path.name.encode() + b'\0' + path.read_bytes())
-    return ROOT / 'work/usb-audio-build' / h.hexdigest()[:16]
+    name = h.hexdigest()[:16]
+    if symvers_text is not None:
+        name = f'{name}-{hashlib.sha256(symvers_text.encode()).hexdigest()[:16]}'
+    return ROOT / 'work/usb-audio-build' / name
 
 
 def symbols(sections):
@@ -154,17 +157,43 @@ def validate_modules(blobs, kernel, modules):
     return len(provided)
 
 
+def build_usable(build, kernel, modules):
+    """Return True if a completed build directory already satisfies this kernel."""
+    if not (build / '.built').is_file():
+        return False
+    try:
+        validate_config((build / 'baseline.config').read_bytes(),
+                        (build / 'effective.config').read_bytes())
+        blobs = {name: (build / name).read_bytes() for name in MODULES}
+        validate_modules(blobs, kernel, modules)
+    except (OSError, ValueError, KeyError, TypeError, struct.error):
+        return False
+    return True
+
+
 def prepare(target):
     """Print the build directory when a build is needed."""
     kernel, modules, config = inputs(target)
     if not needed(config):
         return
-    build = build_dir(config)
-    if (build / '.built').is_file():
+    shared = build_dir(config)
+    if build_usable(shared, kernel, modules):
         return
+    table = symvers(kernel, modules)
+    if (shared / '.built').is_file():
+        # Another kernel with the same config produced a build whose exports do
+        # not match this kernel; isolate a symvers-scoped build instead of
+        # clobbering the shared one.
+        build = build_dir(config, table)
+        if build_usable(build, kernel, modules):
+            return
+    else:
+        build = shared
     build.mkdir(parents=True, exist_ok=True)
+    if (build / '.built').exists():
+        (build / '.built').unlink()
     (build / 'kernel.config').write_bytes(config)
-    (build / 'Module.symvers').write_text(symvers(kernel, modules))
+    (build / 'Module.symvers').write_text(table)
     print(build)
 
 
@@ -173,7 +202,8 @@ def verify(target, output):
     kernel, modules, config = inputs(target)
     blobs = {}
     if needed(config):
-        build = build_dir(config)
+        scoped = build_dir(config, symvers(kernel, modules))
+        build = scoped if (scoped / '.built').is_file() else build_dir(config)
         if not (build / '.built').is_file():
             raise ValueError(f'{build}: build did not finish')
         validate_config((build / 'baseline.config').read_bytes(),

@@ -112,9 +112,9 @@ class UsbAudioModuleTests(unittest.TestCase):
         kernel = b'Image\0IKCFG_ST' + gzip.compress(self.config) + b'IKCFG_ED'
         return kernel, self.vendor
 
-    def built(self, blobs=None, effective=EFFECTIVE_CONFIG):
-        build = usb.build_dir(usb.inputs('test')[2])
-        build.mkdir(parents=True)
+    def built(self, blobs=None, effective=EFFECTIVE_CONFIG, build=None):
+        build = build or usb.build_dir(usb.inputs('test')[2])
+        build.mkdir(parents=True, exist_ok=True)
         for name, blob in (blobs or good_modules()).items():
             (build / name).write_bytes(blob)
         (build / 'baseline.config').write_bytes(BASELINE_CONFIG)
@@ -146,7 +146,35 @@ class UsbAudioModuleTests(unittest.TestCase):
             usb.prepare('test')
         build = Path(out.getvalue().strip())
         self.assertTrue((build / 'Module.symvers').read_text().startswith('0x00000001\tmodule_layout'))
-        (build / '.built').touch()
+        self.built(build=build)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usb.prepare('test')
+        self.assertEqual(out.getvalue(), '')
+
+    def test_prepare_falls_back_to_scoped_build_when_shared_crcs_differ(self):
+        shared = self.built()
+        usb.verify('test', self.output)
+        # Second kernel shares the same config, but exports a different CRC.
+        usb.audio_module.kernel_abi.exported_crcs.return_value = {**KERNEL_EXPORTS, 'printk': 9}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usb.prepare('test')
+        scoped = Path(out.getvalue().strip())
+        self.assertNotEqual(scoped, shared)
+        self.assertTrue((shared / '.built').is_file())
+        self.assertIn('0x00000009\tprintk\t', (scoped / 'Module.symvers').read_text())
+        self.built(
+            blobs=good_modules(**{
+                'snd-hwdep.ko': dict(imports={'module_layout': 1, 'printk': 9},
+                                     exports={'snd_hwdep_new': 10}),
+                'snd-usbmidi-lib.ko': dict(imports={'module_layout': 1, 'printk': 9},
+                                           exports={'snd_usbmidi_disconnect': 11}),
+            }),
+            build=scoped,
+        )
+        usb.verify('test', self.output)
+        self.assertTrue(usb.current('test', self.output))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             usb.prepare('test')
@@ -242,6 +270,7 @@ class UsbAudioModuleTests(unittest.TestCase):
         loads = re.findall(r'/sbin/insmod /lib/modules/(\S+)\.ko', block.group(1))
         self.assertEqual(loads, [name[:-3] for name in usb.MODULES])
         self.assertTrue(block.group(1).rstrip().endswith('&'))
+        self.assertGreater(block.start(), rcs.index('native-health --accept'))
 
 
 if __name__ == '__main__':
