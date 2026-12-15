@@ -20,8 +20,10 @@ Pre-releases are built from `main`.
 
 ## What you need
 
-- A Mac with Docker or OrbStack. Every build step runs in an unprivileged
-  Alpine container, so the Mac needs no sudo and no loop mounts.
+- A Mac with Docker or OrbStack running (and Xcode Command Line Tools via
+  `xcode-select --install` if `git` and `python3` are not already installed).
+  Standard build steps run inside unprivileged containers, so the Mac needs no
+  sudo and no loop mounts.
 - No vendor firmware. `./fetch-prepared.sh` downloads the prepared inputs for
   every model as one bundle, instead of a 12 GB vendor image per model. You
   need a vendor image only to add a model or to move a model to a new vendor
@@ -31,6 +33,61 @@ Steps that build or run device programs use `linux/arm64` containers, which run
 natively on Apple Silicon and under emulation on Intel Macs. Preparation, image
 assembly, boot logo generation and the QEMU smoke tests use the Mac's own
 architecture, so they are never emulated.
+
+### Extra setup for full release builds (`./build-all.sh`)
+
+The individual build scripts (`build-tools.sh`, `build-rootfs.sh`,
+`test-boot-qemu.sh`, `build-image.sh`, `build-update.sh`, `build-stockmod.sh`)
+need only Docker or OrbStack, and build images that start through the stock
+bootloader.
+
+`./build-all.sh` also compiles the fast native boot loader for each model. That
+step is not containerized yet, so running `./build-all.sh` currently needs these
+extra pieces on your Mac:
+
+1. **`clang` and `ld.lld`** to compile and link the small bare-metal ARM loader
+   and boot capsule (the 128 KiB wrapper at sector 16 holding both the fast and
+   stock first-stage loaders). `clang` comes with Xcode Command Line Tools;
+   `ld.lld` is picked up from a `rustup` toolchain
+   (`~/.rustup/toolchains/.../gcc-ld/ld.lld`).
+2. **`liblz4`** (`brew install lz4`) to compress the kernel image for the fast
+   loader.
+3. **Python 3.12 with `capstone` and `unicorn`** (macOS's default Python 3.9 is
+   too old for the loader scripts, and the build pulls in both packages from
+   `experiments/rgsp-kernel-gzip/requirements.txt`). Install them in a virtual
+   environment and point `BASEOS_NATIVE_PYTHON` at it before running
+   `./build-all.sh`:
+
+   ```sh
+   python3.12 -m venv .venv
+   .venv/bin/python -m pip install -r experiments/rgsp-kernel-gzip/requirements.txt
+   export BASEOS_NATIVE_PYTHON="$PWD/.venv/bin/python"
+   ```
+
+4. **U-Boot v2026.10 source archive** at
+   `work/h700-loader/mainline/u-boot-v2026.10.tar.gz`
+   (SHA-256 `f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739`):
+
+   ```sh
+   mkdir -p work/h700-loader/mainline
+   curl -fL https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz \
+     -o work/h700-loader/mainline/u-boot-v2026.10.tar.gz
+   ```
+
+5. **A running Docker container named `baseos-h700-mainline`** with the AArch64
+   cross-compiler and build tools for U-Boot's Secondary Program Loader (SPL,
+   the small first-stage loader that initializes memory and loads the next boot
+   stage):
+
+   ```sh
+   docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
+   docker exec baseos-h700-mainline sh -euc '
+     apt-get update -qq
+     apt-get install -y -qq build-essential gcc-aarch64-linux-gnu bison flex bc \
+       python3 python3-dev python3-setuptools swig libssl-dev libgnutls28-dev \
+       uuid-dev device-tree-compiler
+   '
+   ```
 
 ## Building
 
@@ -55,11 +112,11 @@ Both scripts accept a list of targets. To work on one model:
 ```
 
 `build-all.sh` builds the root filesystem, runs a QEMU smoke test of it, builds
-the card image and the update file, and packages them. It rebuilds the shared
-tools when a required binary is missing, or when `build-tools.sh` or a C or header
-file in `src/` or `tools/` changes.
+the fast native boot loader, assembles the card image and update file, and
+packages them. It rebuilds the shared tools when a required binary is missing,
+or when `build-tools.sh` or a C or header file in `src/` or `tools/` changes.
 
-Each step also runs on its own:
+Each step also runs on its own (without the extra native-loader setup above):
 
 ```sh
 ./build-tools.sh
@@ -68,6 +125,11 @@ Each step also runs on its own:
 ./build-image.sh rg40xxv
 ./build-update.sh rg40xxv
 ```
+
+Running `build-image.sh` without `--native-release` produces an image that boots
+through the stock bootloader. Note that a card already running a fast-loader
+release will reject a `.bosupd` update built without the native loader; use
+`./build-all.sh <target>` to build an update for an existing fast-loader card.
 
 The version number comes from the `VERSION` file at the top of the repository.
 `build-rootfs.sh` writes it, with the output of `git describe`, into
@@ -110,12 +172,19 @@ python3 tests/test-rumble-pwm.py
 python3 tests/test-audio-module.py
 python3 tests/test-usb-audio-modules.py
 python3 tests/test-strip-gpu-module.py
+python3 tests/test-mkupdate.py
+python3 tests/test-native-migration.py
+python3 tests/test-baseos-diag.py
 ./tests/test-baseos-config.sh
 ./tests/test-h700-speaker-amp-load.sh
 ./tests/test-baseos-mdns.sh
+./tests/test-baseos-diag.sh
 ./tests/test-boot-splash-policy.sh
 ./tests/test-frontend-session.sh
 ./tests/test-boot-migration.sh
+./tests/test-native-health.sh
+./tests/test-old-updaters.sh
+./tests/test-startup-sound.sh
 ./tests/test-root-mount.sh
 ./tests/test-usr-lib-image.sh
 ./tests/test-input-dir-time.sh
@@ -300,20 +369,24 @@ To prepare and build from a firmware image in one step, without the bundle:
 ./build-stockmod.sh /path/to/firmware rg40xxv
 ```
 
-## The audio module
+## Kernel modules
 
-`build-rootfs.sh` runs `build-audio-module.sh <target>`, which builds the kernel
-module that stops speaker and headphone pops, and packages it. The build uses a
-pinned kernel source archive and compiler, the target's own kernel
-configuration, and symbol versions recovered from the vendor kernel. It keeps
-its own cache, apart from `work/tools`, and rebuilds when the module sources,
-build inputs or reviewed profile change.
+`build-rootfs.sh` runs `build-audio-module.sh <target>`, which compiles BaseOS's
+custom kernel modules for the target's exact vendor kernel: `h700_speaker_amp.ko`
+(speaker and headphone pop repair), `h700_rumble_pwm.ko` (smoother software PWM
+rumble), `h700_late_usb.ko` (deferred USB host controllers), and
+`h700_late_sdc1.ko` (deferred Wi-Fi SDIO controller). The build uses a pinned
+kernel source archive and compiler, the target's own kernel configuration, and
+symbol versions recovered from the vendor kernel. It keeps its own cache, apart
+from `work/tools`, and rebuilds when the module sources, build inputs or
+reviewed profile change.
 
 `src/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
 symbol offsets for each target. Before updating it for a new firmware, check the
 codec, GPIO and ASoC layouts. A matching release string or exported-symbol CRC
 is not enough on its own. See
-[audio behavior and validation](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair).
+[audio behavior and validation](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair)
+and [rumble](docs/05-runtime-power-network.md#rumble-software-pwm).
 
 `build-rootfs.sh` also runs `build-usb-audio-modules.sh <target>`. For vendor
 kernels without the USB audio driver it builds `snd-usb-audio` and its helper
@@ -321,6 +394,10 @@ modules with the same compiler and kernel source, and checks them against the
 target's recovered symbol versions. Targets with the same vendor configuration
 share one build under `work/usb-audio-build/`. See
 [USB audio](docs/05-runtime-power-network.md#usb-audio).
+
+`build-rootfs.sh` also calls `build-vulkan.sh` to build the PanVK Vulkan driver
+and loader once into `work/vulkan/` (reused across all targets). See
+[Vulkan](docs/13-vulkan.md).
 
 ## Documentation
 
@@ -341,9 +418,9 @@ debugging history out of them. Those belong with the experiment in
 - [Boot performance](docs/09-boot-profiling.md)
 - [Boot SD-card I/O](docs/10-boot-io-audit.md)
 - [Charger-only boot](docs/11-charger-only-boot.md)
-- [Boot files](docs/12-kernel-gzip.md): the faster boot files every model uses,
-  and the one-time migration inside a normal `.bosupd` that brings them to
-  existing cards
+- [Fast boot, stock fallback and migrations](docs/12-kernel-gzip.md): how the
+  fast native boot loader works, how automatic fallback to the stock bootloader
+  works, and how updates migrate existing cards
 - [Vulkan](docs/13-vulkan.md): Mesa PanVK on the stock `mali_kbase` driver,
   drawing to fbdev
 

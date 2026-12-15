@@ -36,9 +36,13 @@ are:
 - dual-role USB-C wiring with PMU VBUS detection and no useful ID GPIO.
 
 The prepared H700 targets configure the sunxi manager as dual-role OTG, and BaseOS
-keeps that policy. Linux does not receive the DTB inside Android boot partition
-p4. The live tree comes from the checksummed `sunxi-package` beside U-Boot.
-BaseOS changes neither copy.
+keeps that policy on both boot paths. On stock fallback boots, Linux receives
+the device tree from the checksummed `sunxi-package` beside U-Boot (not the DTB
+inside Android boot partition p4); on fast native boots, it receives the device
+tree prepared by the native loader in `image.bin`. BaseOS defers five separate
+[USB host controllers](12-kernel-gzip.md#why-some-usb-and-wi-fi-controllers-start-later)
+until userspace startup, but leaves `usbc0`'s dual-role OTG configuration
+unchanged.
 
 At runtime, bind the configfs gadget to the always-present UDC and leave the
 sunxi manager in auto mode. Do not use its role-control sysfs files:

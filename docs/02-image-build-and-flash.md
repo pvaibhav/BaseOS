@@ -1,8 +1,10 @@
 # 02. Firmware preparation, image build and flash
 
-Everything runs on macOS. Linux filesystem work happens inside unprivileged
-Alpine containers. The build needs no sudo, no loop mounts and no running
-handheld.
+Everything runs on macOS. Filesystem and rootfs builds happen inside
+unprivileged Docker containers, so the Mac needs no sudo, no loop mounts and no
+running handheld. Full release builds through `build-all.sh` also build the
+fast native boot loader using local tools and the `baseos-h700-mainline`
+container; see [CONTRIBUTING.md](../CONTRIBUTING.md#extra-setup-for-full-release-builds-build-allsh).
 
 `tools/docker-platform.sh` selects the container platform:
 
@@ -100,24 +102,34 @@ the selected disk. Use the whole disk identifier (`diskN`), never a partition
 such as `diskNs1`.
 
 `build-rootfs.sh` verifies the preparation hashes before assembling BusyBox,
-the target harvest and the BaseOS overlay. It generates `/etc/baseos-release`
-and the NextUI-compatible `/mnt/vendor/bin/dmenu.bin` model stub from
-`devices.json`. `BASEOS_TARGET` identifies the exact hardware, `BASEOS_DEVICE`
-is the frontend family, and `BASEOS_MODEL_STRING` is the stock-style
-compatibility value.
+the target harvest, BaseOS's custom kernel modules (`build-audio-module.sh` and
+`build-usb-audio-modules.sh`), the PanVK Vulkan driver (`build-vulkan.sh`), and
+the BaseOS overlay. It generates `/etc/baseos-release` and the
+NextUI-compatible `/mnt/vendor/bin/dmenu.bin` model stub from `devices.json`.
+`BASEOS_TARGET` identifies the exact hardware, `BASEOS_DEVICE` is the frontend
+family, and `BASEOS_MODEL_STRING` is the stock-style compatibility value.
 
 `build-image.sh` reads the p2 and p5 offsets from `source.json`, not from
 constants. It then:
 
 - preserves p1 and p3 byte for byte
-- derives the exact [boot files](12-kernel-gzip.md), including the one changed
-  byte and checksum in boot0
+- derives the stock-fallback [boot files](12-kernel-gzip.md), including the
+  quiet-serial change and checksum in `boot0`
+- when called with `--native-release <dir>` (as `build-all.sh` does), writes
+  the fast native loader files onto the card image and copies them into
+  `/usr/share/baseos/native/` (plus `/etc/baseos/native-generation`) inside the
+  rootfs so `.bosupd` updates carry them to existing cards too
 - keeps the p2 geometry and replaces only `bootlogo.bmp`
 - regenerates both GPTs
 - packs `/usr/lib` into a
   [squashfs file](01-rootfs-and-init.md#the-usrlib-image) inside the rootfs
 - creates journalled ext4 filesystems that the 4.9 kernel can mount
 - creates the small FAT data partition that first boot expands
+
+Running `build-image.sh <target>` without `--native-release` builds a
+stock-loader image (useful for quick rootfs testing without the native-loader
+toolchain, though cards already running the fast native loader will reject a
+`.bosupd` built without it).
 
 The build renders bootlogos per target at 480×640, 640×480, 720×480 or
 720×720. At runtime, `fbsplash` still reads the actual framebuffer geometry.
@@ -169,6 +181,10 @@ Every image build checks:
 - the loop driver and LZ4 squashfs in the target's kernel
 - the `/usr/lib` image against the directory it replaces, its copy inside slot
   A, and an empty `/usr/lib` directory in slot A
+- when `--native-release` is passed, `/etc/baseos/native-generation`,
+  executable `/usr/sbin/native-health`, every file in `/usr/share/baseos/native/`,
+  and readback of every native boot region written to the image (`capsule.bin`,
+  `recovery-toc.bin`, `firmware.bin`, and `image.bin`)
 - the embedded bootlogo bytes and native dimensions
 - FAT32 readability on `primary`
 
@@ -190,7 +206,7 @@ coverage.
 ```sh
 ./flash-card.sh rg40xxv             # list removable candidates
 ./flash-card.sh rg40xxv diskN       # typed confirmation, write, eject
-./validate-on-device.sh rg40xxv <device-ip> # optional post-boot validation
+./validate-on-device.sh rg40xxv DEVICE_IP   # optional post-boot validation
 ```
 
 The flasher refuses internal and synthesised disks, and disks smaller than the
