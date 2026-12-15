@@ -44,7 +44,13 @@ wfi_addresses.update(0x50000+off for off in range(0,len(stub)-3,4) if stub[off:o
 def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,full=False,destination=16):
  m=u.Uc(u.UC_ARCH_ARM64,u.UC_MODE_ARM);m.ctl_set_cpu_model(a.UC_CPU_ARM64_A53)
  m.mem_map(0x20000,0x38000);m.mem_map(0x03000000,0x08000000)
- if full:m.mem_map(0x40000000,0x10000000)
+ if full:
+  m.mem_map(0x40000000,0x10000000)
+  for address,size in ((0x40000000+modeled_ram_bytes//4+0x200000,0x3000),
+                       (0x40000000+modeled_ram_bytes//2,0x4000),
+                       (0x40000000+modeled_ram_bytes//2+0x100000,0x1000),
+                       (0x40000000+modeled_ram_bytes//2+0x200000,0x3000)):
+   if address>=0x50000000:m.mem_map(address,size)
  m.mem_write(0x20000,blob);m.reg_write(a.UC_ARM64_REG_PSTATE,0x3cd)
  initial_gp=[0x70000000+i for i in range(14)]+list(pair)
  m.mem_write(0x07000100,struct.pack('<16I',*initial_gp));m.mem_write(0x070001f8,struct.pack('<I',0x10000 if resume else 0))
@@ -66,7 +72,7 @@ def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,fu
    start=native['boot_partition_lba']+offset*2048
    card.blocks.update({start+i:payload[i*512:(i+1)*512] for i in range(len(payload)//512)})
  host=E.PioHost(tracer,card,restore_primary=destination==16)
- events=[];counter=0;outcome=[];counts=Counter();console=[];min_sp=0x58000
+ events=[];counter=0;outcome=[];counts=Counter();console=[];min_sp=0x58000;core_paras=[]
  def get(ad):return struct.unpack('<I',m.mem_read(ad,4))[0]
  def put(ad,v):m.mem_write(ad,struct.pack('<I',v))
  def read(uc,access,ad,size,value,data):
@@ -92,9 +98,12 @@ def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,fu
    events.append(['native-dram',counter,hex(ad)])
    if not full:outcome.append('native-dram');m.emu_stop();return
   if full:
-   if ad==symbols['mctl_core_init']:returned(1);return
+   if ad==symbols['mctl_core_init']:
+    core_paras.append(struct.unpack('<12I',m.mem_read(m.reg_read(a.UC_ARM64_REG_X0),48)))
+    returned(1);return
    if ad==symbols['mctl_auto_detect_dram_size']:m.mem_write(m.reg_read(a.UC_ARM64_REG_X1),bytes(modeled_geometry));returned(0);return
    if ad==symbols['mctl_check_memory']:returned(1);return
+   if ad==symbols.get('baseos_apply_bit_delays'):returned(0);return
   if ad in [symbols.get(x) for x in ('axp_init','axp_set_dcdc2','axp_set_dcdc3')]:returned(0);return
   if full and ad==symbols.get('pmic_bus_read'):
    reg=m.reg_read(a.UC_ARM64_REG_X0);assert reg in (0x20,0,0xf0)
@@ -114,7 +123,7 @@ def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,fu
  m.hook_add(u.UC_HOOK_MEM_READ,read,begin=0x03000000,end=0x0affffff);m.hook_add(u.UC_HOOK_MEM_WRITE,write,begin=0x03000000,end=0x0affffff)
  targets=set(special)|set(priv)|wfi_addresses
  targets.update(symbols[name] for name in ('sunxi_dram_init','mctl_core_init','mctl_auto_detect_dram_size','mctl_check_memory','axp_init','axp_set_dcdc2','axp_set_dcdc3'))
- targets.update(symbols[name] for name in ('pmic_bus_read','pmic_bus_write') if name in symbols)
+ targets.update(symbols[name] for name in ('baseos_apply_bit_delays','pmic_bus_read','pmic_bus_write') if name in symbols)
  for target in targets:m.hook_add(u.UC_HOOK_CODE,code,begin=target,end=target)
  error=None;start=time.monotonic()
  try:m.emu_start(0x20060,0x58000,count=300000000 if full else 10000000)
@@ -145,7 +154,8 @@ def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,fu
    record=bytes(m.mem_read(0x4a300000,native.get('native_record_bytes',232)));assert record[200:232]==bytes.fromhex(native['generation'])
    assert struct.unpack_from('<2I',record,4)==(native.get('native_record_version',1),len(record))
    if native.get('native_record_version')==2:assert struct.unpack_from('<2I',record,232)==(5,0)
-   assert struct.unpack_from('<Q',record,16)[0]==modeled_ram_bytes and record[52:180]==expected_parameters
+   expected_handoff=E.expected_handoff_parameters(expected_parameters,core_paras[-1] if core_paras else None)
+   assert struct.unpack_from('<Q',record,16)[0]==modeled_ram_bytes and record[52:180]==expected_handoff
    assert not system.registers['sctlr_el3']&0x1005
  elif name.startswith('lab-success'):
   assert outcome==['wfi'] and tuple(gp[14:])==(0,0) and host.writes[-1]==(0x56000,512)

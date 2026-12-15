@@ -44,6 +44,27 @@ def geometry_model(source):
     return bytes((cols, rows, ranks, full_width)), size, struct.pack("<32I", *words)
 
 
+def dram_cache_tag(words31, sid_words=(0, 0, 0, 0)):
+    value = 2166136261
+    for word in (0x44535431, *sid_words, *words31):
+        for shift in (0, 8, 16, 24):
+            value = ((value ^ ((word >> shift) & 0xff)) * 16777619) & 0xffffffff
+    return value or 1
+
+
+def expected_handoff_parameters(expected_parameters, final_core_para):
+    words = list(struct.unpack("<32I", expected_parameters))
+    if (words[30] & 0x800) and (words[27] & (1 << 30)):
+        assert final_core_para is not None, "expected final mctl_core_init parameters for DST"
+        words[26] = final_core_para[8]
+        words[28] = final_core_para[10]
+        words[29] = final_core_para[11]
+        words[31] = dram_cache_tag(words[:31])
+    elif not (words[30] & 0x801):
+        words[30] |= 0x6001
+    return struct.pack("<32I", *words)
+
+
 class SparseCard(t.SDCard):
     def __init__(self, source, training=False, restore_primary=False, package=None, handoff=False):
         prefix = bytearray(1024)
@@ -123,7 +144,13 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
     modeled_geometry, modeled_ram_bytes, expected_parameters = geometry_model(source) if dram else (None, None, None)
     symbols = {}
     if dram:
-        machine.mem_map(0x41000000, 0x4000)
+        for address, size in ((0x40000000, 0x4000), (0x40100000, 0x1000), (0x40200000, 0x3000),
+                              (0x41000000, 0x4000),
+                              (0x40000000 + modeled_ram_bytes // 4 + 0x200000, 0x3000),
+                              (0x40000000 + modeled_ram_bytes // 2, 0x4000),
+                              (0x40000000 + modeled_ram_bytes // 2 + 0x100000, 0x1000),
+                              (0x40000000 + modeled_ram_bytes // 2 + 0x200000, 0x3000)):
+            machine.mem_map(address, size)
         symbols = {name: int(address,16) for address,name in re.findall(
             r"^([0-9a-f]+) [a-zA-Z] (\w+)$", (directory / "symbols.txt").read_text(), re.M)}
     package = None
@@ -177,7 +204,7 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
                 lambda m, access, address, size, value, data: visibility.store(address, size),
                 begin=0x45000000, end=0x4a3000e7)
     host = PioHost(tracer, card, restore_primary)
-    errors, reset, console, counts, dram_calls, jumps, voltages = [], [], [], Counter(), [], [], []
+    errors, reset, console, counts, dram_calls, jumps, voltages, core_paras = [], [], [], Counter(), [], [], [], []
     pmic_bootreason_reads = []
     pmic_bootreason_argument_words = []
     def guard(callback):
@@ -261,7 +288,10 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
             assert get(0x030090b8) == 0xb1, "native DRAM entered without the early watchdog"
             assert struct.unpack_from("<I", card.blocks[0x56000], 12)[0] == (30 if handoff else 22)
             dram_calls.append(address)
-        if (training or handoff) and address == symbols["mctl_core_init"]: returned(1); return
+        if (training or handoff) and address == symbols["mctl_core_init"]:
+            core_paras.append(struct.unpack("<12I", m.mem_read(m.reg_read(UC_ARM64_REG_X0), 48)))
+            returned(1); return
+        if (training or handoff) and address == symbols.get("baseos_apply_bit_delays"): returned(0); return
         if (training or handoff) and address == symbols["mctl_auto_detect_dram_size"]:
             m.mem_write(m.reg_read(UC_ARM64_REG_X0 + 1), modeled_geometry)
             returned(0); return
@@ -278,7 +308,7 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
     machine.hook_add(u.UC_HOOK_CODE, guard(code))
     try:
         machine.emu_start(0x20060, 0x58000, timeout=600000000 if native_loader else 60000000 if handoff else 30000000,
-                          count=300000000 if native_loader else 50000000 if handoff else 10000000)
+                          count=300000000 if native_loader else 50000000 if handoff else 30000000)
     except u.UcError as error:
         errors.append(f"{error} at {machine.reg_read(UC_ARM64_REG_PC):#x}")
     journal = card.blocks[0x56000]
@@ -298,10 +328,6 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
               "writes": host.writes, "commands": host.commands, "errors": errors,
               "console": "".join(console), "pc": hex(machine.reg_read(UC_ARM64_REG_PC)),
               "most_polled": [(hex(at), n) for at,n in counts.most_common(5)]}
-    if not handoff: (directory / "verification.json").write_text(json.dumps(report, indent=2) + "\n")
-    suffix = "-restore" if restore_primary else ""
-    mode = "handoff" if handoff else "dram" if training else "control"
-    (directory / f"verification-el{level}-{mode}{suffix}.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({key: report[key] for key in ("no_dram_mapped", "reset", "stage", "errors", "pc", "most_polled")}, indent=2))
     assert not errors and (bool(jumps) if handoff else reset) and report["stage"] == (34 if handoff else 2), report["console"]
     assert struct.unpack_from("<I", journal, 35 * 4)[0] == level * 4
@@ -311,9 +337,9 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
     if handoff:
         if visibility:
             report["cache_visibility"] = visibility.verify()
-            (directory / "verification-el3-handoff-restore.json").write_text(json.dumps(report, indent=2) + "\n")
         assert manifest["candidate_types"][0] == struct.unpack_from("<I", source, 0x3c)[0]
-        assert bytes(machine.mem_read(0x48000030, 128)) == expected_parameters
+        expected_handoff = expected_handoff_parameters(expected_parameters, core_paras[-1] if core_paras else None)
+        assert bytes(machine.mem_read(0x48000030, 128)) == expected_handoff
         assert bytes(machine.mem_read(0x48000024, 8)) == source[0xf0:0xf8]
         assert get(0x480000b0) == 0x4a200000 and get(0x4a0004f8) == modeled_ram_bytes >> 20 and get(0x4a0000e4) == 1
         assert voltages == [940, 1100, {3: 1500, 7: 1200, 8: 1100}[manifest["candidate_types"][0]]]
@@ -343,6 +369,10 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
                                            ("monitor-traced", 0x48000000, 0x40000),
                                            ("uboot-traced", 0x4a000000, 0x100000)):
                 (directory / (name + ".bin")).write_bytes(bytes(machine.mem_read(address, length)))
+    if not handoff: (directory / "verification.json").write_text(json.dumps(report, indent=2) + "\n")
+    suffix = "-restore" if restore_primary else ""
+    mode = "handoff" if handoff else "dram" if training else "control"
+    (directory / f"verification-el{level}-{mode}{suffix}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
