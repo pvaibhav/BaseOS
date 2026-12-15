@@ -182,6 +182,7 @@ python3 tests/test-baseos-diag.py
 ./tests/test-boot-splash-policy.sh
 ./tests/test-frontend-session.sh
 ./tests/test-boot-migration.sh
+./tests/test-dram-train.sh
 ./tests/test-native-health.sh
 ./tests/test-old-updaters.sh
 ./tests/test-startup-sound.sh

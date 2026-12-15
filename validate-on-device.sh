@@ -31,7 +31,11 @@ chk "os-release agrees with baseos-release"     "grep -qx \"VERSION_ID=\$(sed -n
 
 echo "=== partition layout & update slots ==="
 chk "seven partitions, not eight"       "test \"\$(grep -c 'mmcblk0p' /proc/partitions)\" -eq 7"
-chk "U-Boot saw the BaseOS names"       "grep -q 'rootfs@mmcblk0p5:UDISK@mmcblk0p6:primary@mmcblk0p7' /proc/cmdline"
+if [ -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ]; then
+	chk "fast native loader health accepted" "/usr/sbin/native-health --check"
+else
+	chk "U-Boot saw the BaseOS names"       "grep -q 'rootfs@mmcblk0p5:UDISK@mmcblk0p6:primary@mmcblk0p7' /proc/cmdline"
+fi
 chk "/data is the UDISK partition (p6)" "grep -q '^/dev/mmcblk0p6 /data ' /proc/mounts"
 chk "gptslot accepts this layout"       "/usr/sbin/gptslot /dev/mmcblk0 geometry"
 chk "update engine present"             "test -x /usr/sbin/baseos-update"
@@ -73,16 +77,29 @@ if [ -f /lib/modules/snd-usb-audio.ko ]; then
 	chk "USB audio module loaded (snd_usb_audio)" "grep -q '^snd_usb_audio ' /proc/modules"
 fi
 if [ "$BASEOS_EXPECTED_WIFI" = 1 ]; then
+	if [ -f /lib/modules/h700_late_sdc1.ko ]; then
+		chk "deferred Wi-Fi SDIO module loaded (h700_late_sdc1)" "grep -q h700_late_sdc1 /proc/modules"
+	fi
 	chk "wifi module loaded (8821cs)"  "grep -q 8821cs /proc/modules"
 	chk "wifi interface (wlan0)"       "test -d /sys/class/net/wlan0"
 else
 	chk "wifi legitimately absent"     "! grep -q 8821cs /proc/modules && ! test -d /sys/class/net/wlan0"
 fi
 
-echo "=== NextUI ==="
+echo "=== frontend ==="
 chk "SD card mounted (/mnt/sdcard)"    "mountpoint -q /mnt/sdcard"
-chk "nextui.elf running"               "pidof nextui.elf"
-chk "keymon running"                   "pidof keymon.elf"
+if [ -f /mnt/sdcard/System/slot ]; then
+	chk "Slot frontend running"            "ps | grep -q '[S]ystem/slot'"
+elif [ -f /mnt/sdcard/.system/h700/paks/MinUI.pak/launch.sh ]; then
+	chk "nextui.elf running"               "pidof nextui.elf"
+	chk "keymon running"                   "pidof keymon.elf"
+elif [ -f /mnt/SDCARD/spruce/scripts/runtime.sh ]; then
+	chk "spruceOS runtime active"          "ps | grep -q '[s]pruce'"
+elif [ -f /mnt/sdcard/System/frontend ] || [ -f /mnt/sdcard/System/launch_frontend.sh ]; then
+	chk "custom frontend session active"   "test -f /run/boot-frontend-exec"
+else
+	echo "  (no frontend installed on /mnt/sdcard)"
+fi
 
 echo "=== dev services ==="
 chk "sftp-server present + executable"  "test -x /usr/libexec/sftp-server"
@@ -95,6 +112,7 @@ chk "all six USB host controllers started"   "test \"\$(ls -d /sys/bus/usb/devic
 # Images keep /usr/lib in a squashfs file that rcS mounts over the directory.
 chk "/usr/lib is the squashfs image"         "grep -q ' /usr/lib squashfs ro' /proc/mounts"
 chk "dynamic loader is in place"             "test -x /lib/ld-linux-aarch64.so.1"
+chk "writable cache dir (/root/.cache)"      "test -d /root/.cache && test -w /root/.cache"
 # SDL without udev scans for gamepads only when this time is not zero.
 chk "/dev/input has a non-zero time"         "test \"\$(stat -c %Y /dev/input)\" -ne 0"
 chk "adb has no TCP 5555 listener"       "! netstat -lnt 2>/dev/null | grep -q ':5555 '"
