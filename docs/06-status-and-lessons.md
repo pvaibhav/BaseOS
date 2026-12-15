@@ -61,11 +61,6 @@ the relevant subsystem document for its acceptance criteria.
 
 ## 4. Open work
 
-- On an RG40XX V connected to a computer over USB, a plain restart (`reboot`,
-  which the updater also uses) leaves the screen blank until reset. Release
-  1.3.0 does the same. Holding POWER does not help, but reset does. Which
-  shutdown step causes it is unknown. See
-  [the restart record](../experiments/h700-boot-speed/evidence/rg40xxv-plain-restart.txt).
 - Complete the remaining hardware checks above across supported H700 models.
 - Define a `/data` schema migration before storing state that cannot be
   regenerated.

@@ -185,19 +185,31 @@ See [validation coverage](06-status-and-lessons.md) for hardware checks.
 
 ## 5. Power button and shutdown
 
-BaseOS provides `poweroff` and `reboot` wrappers. `baseos-poweroff` creates
-`/run/poweroff-requested`, and `baseos-reboot` clears it. Both then call
-BusyBox to request shutdown through init.
+BaseOS provides `poweroff` and `reboot` wrappers (`baseos-poweroff` and
+`baseos-reboot`) that perform a safe direct shutdown by default, without
+routing through BusyBox `init`'s `rcK` teardown (which can hang in black-screen
+limbo on H700 hardware, especially over USB):
 
-`rcK` stops other processes, saves entropy, disables swap and flushes writes.
-For power-off it calls `axp-off --now`, which requires persistent filesystems
-to be read-only before it cuts processor power through the PMIC. Reboot skips
-the PMIC cut. If the PMIC helper refuses, shutdown falls back to BusyBox's
-kernel path after filesystem cleanup.
+- Both commands create `/run/baseos-shutting-down` (stopping `frontend-session`
+  from respawning mid-shutdown), gracefully stop processes holding `/mnt/sdcard`
+  or `/data`, save `/data/random-seed`, disable swap, disconnect any active
+  USB mass-storage gadget, flush writes, and remount persistent filesystems
+  read-only.
+- `baseos-reboot` clears `/run/poweroff-requested` and invokes direct kernel
+  restart (`busybox reboot -f`).
+- `baseos-poweroff` creates `/run/poweroff-requested` and calls `axp-off --now`,
+  which verifies every persistent filesystem is read-only before running the
+  AXP2202 limbo-free power-cut sequence (masking IRQ enables `0x40..0x44`,
+  clearing pending IRQ statuses `0x48..0x4C`, setting `PWROFF_EN` `0x22=0x0A`,
+  settling 50 ms, and writing `SOFT_PWROFF` `0x27=0x01` as a plain store to
+  clear the stock `PWROK`-restart bit). If `axp-off` cannot cut power, it falls
+  back to `busybox poweroff -f`.
 
-Frontends should use the BaseOS commands so that shutdown intent and cleanup
-are kept. Calling BusyBox applets directly, or using frontend-specific helpers,
-can bypass them. A long power-button press forces a hardware power-off.
+`rcK` remains as a fallback for direct signals to PID 1 and uses the same
+hardened `axp-off --now` when `/run/poweroff-requested` is present. Frontends
+can call plain `reboot` and `poweroff` directly without shipping
+hardware-specific workarounds. A long power-button press forces a hardware
+power-off.
 
 Boots that start from the charger use the early charging path before normal
 services start; see [charger-only boot](11-charger-only-boot.md).

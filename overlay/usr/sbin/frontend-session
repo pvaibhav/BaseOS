@@ -3,6 +3,12 @@
 # chain (launcher.service -> launcher.sh -> loadapp.sh -> dmenu_ln -> boot
 # shim). Runs NextUI, Slot, spruceOS or a generic frontend from the card.
 
+# Do not respawn a new frontend while baseos-reboot or baseos-poweroff is
+# quiescing filesystems for shutdown.
+if [ -e "${BASEOS_SHUTDOWN_GUARD:-/run/baseos-shutting-down}" ]; then
+	exec sleep 3600
+fi
+
 # Export release metadata for installers and every frontend entry point.
 if [ -r /etc/baseos-release ]; then
 	set -a

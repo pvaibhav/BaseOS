@@ -1,16 +1,16 @@
 #!/bin/sh
-# Reboot, and say so — to the one reader that needs telling, one moment later.
-#
-# rcK's default is already the reboot path, but only by absence: a poweroff
-# interrupted before init got to the shutdown action leaves a marker behind
-# that a reboot in the same session would inherit. Clearing it makes the safe
-# default an assertion rather than a coincidence.
-#
-# busybox is invoked by explicit path: the bare name resolves back to the
-# /usr/sbin/reboot shim, which would loop.
+# Safe direct reboot. Quiesces writers and persistent filesystems, clears the
+# poweroff intent marker, and calls BusyBox reboot -f (direct kernel restart)
+# directly rather than signaling BusyBox init/rcK, which hangs in black-screen
+# limbo on H700 hardware.
 MARKER="${BASEOS_POWEROFF_MARKER:-/run/poweroff-requested}"
 BUSYBOX="${BASEOS_BUSYBOX:-/usr/bin/busybox}"
+QUIESCE="${BASEOS_POWER_QUIESCE:-/usr/share/baseos/power-quiesce.sh}"
 
 rm -f "$MARKER"
+# shellcheck source=overlay/usr/share/baseos/power-quiesce.sh
+. "$QUIESCE"
+power_parse_args "$@"
+power_quiesce
 
-exec "$BUSYBOX" reboot "$@"
+exec "$BUSYBOX" reboot -f

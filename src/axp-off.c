@@ -13,14 +13,25 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <time.h>
 #include <unistd.h>
 
-#define DRIVER_SUBPATH  "/bus/i2c/drivers/axp20x-i2c"
-#define EXPECT_ADDR     0x34
-#define REG             0x27   /* the only register this program will ever touch */
+#define DRIVER_SUBPATH    "/bus/i2c/drivers/axp20x-i2c"
+#define EXPECT_ADDR       0x34
+#define REG_PWROFF_EN     0x22   /* power-off enable control */
+#define REG               0x27   /* software power-off / reset control */
+#define REG_IRQ_EN_FIRST  0x40
+#define REG_IRQ_EN_LAST   0x44
+#define REG_IRQ_ST_FIRST  0x48
+#define REG_IRQ_ST_LAST   0x4C
 
-#define SOFT_PWROFF   (1 << 0)
-#define RESTART       (1 << 1)   /* masked off every write — never set this */
+/* PWROFF_EN: bit3 LDO over-current + bit1 long-press power-off; bit0 cleared
+ * so button events power off instead of restarting. */
+#define PWROFF_EN_VALUE   0x0A
+/* Plain store of bit0 (SOFT_PWROFF) also clears bit1 (RESTART) and bit3
+ * (PWROK pull-low restart, left set by stock firmware, which otherwise bounces
+ * the SoC straight back on as the rails collapse). */
+#define SOFT_PWROFF_VALUE 0x01
 
 /* Kernel/DT identification, not a silicon ID. Only add measured parts. */
 static const char *const KNOWN_PARTS[] = { "axp2202" };
@@ -100,6 +111,31 @@ static int rd(int fd, unsigned char *out)
 	if (n >= 0)
 		errno = EIO;
 	return -1;
+}
+
+static int wr(int fd, unsigned char reg, unsigned char val)
+{
+	unsigned char buf[2] = { reg, val };
+
+	if (write(fd, buf, sizeof buf) != (ssize_t)sizeof buf) {
+		fprintf(stderr, "axp-off: write 0x%02x to reg 0x%02x: %s\n",
+			val, reg, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* Mask and clear every AXP2202 interrupt before cutting power. A pending
+ * unmasked IRQ (such as the power-button edge that asked for shutdown) holds
+ * the IRQ pin low for >16 ms and powers the PMU straight back on. */
+static void quiesce_irqs(int fd)
+{
+	unsigned char reg;
+
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++)
+		wr(fd, reg, 0x00);
+	for (reg = REG_IRQ_ST_FIRST; reg <= REG_IRQ_ST_LAST; reg++)
+		wr(fd, reg, 0xFF);
 }
 
 static int volatile_fs(const char *type)
@@ -270,7 +306,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
+	val = SOFT_PWROFF_VALUE;
 
 	printf("axp-off: REG27H 0x%02x -> 0x%02x\n", cur, val);
 	if (!arm) {
@@ -280,16 +316,21 @@ int main(int argc, char **argv)
 
 	if (prepare_poweroff())
 		return 1;
-	/* Filesystem cleanup may take time; preserve the current control bits. */
+	/* Filesystem cleanup may take time; confirm the PMIC still answers before
+	 * touching any control register. */
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: final REG27H read failed; refusing power cut\n");
 		return 1;
 	}
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
 	fflush(stdout);
 
-	if (write(fd, (unsigned char[]){ REG, val }, 2) != 2)
-		fprintf(stderr, "axp-off: write REG27H: %s\n", strerror(errno));
+	quiesce_irqs(fd);
+	wr(fd, REG_PWROFF_EN, PWROFF_EN_VALUE);
+	{
+		struct timespec settle = { .tv_sec = 0, .tv_nsec = 50000000 };
+		nanosleep(&settle, NULL);
+	}
+	wr(fd, REG, SOFT_PWROFF_VALUE);
 
 	/* Allow the write to take effect before the caller can restore writable
 	 * mounts or enter kernel shutdown, even if the adapter reported an error.
