@@ -223,17 +223,18 @@ These need a build of the target:
 ./test-update-roundtrip.sh rg40xxv   # after build-image.sh and build-update.sh
 ```
 
-To check a flashed device:
+To check a flashed device over Wi-Fi SSH or USB adb:
 
 ```sh
 ./validate-on-device.sh rg40xxv DEVICE_IP [ROOT_PASSWORD]
+./validate-on-device.sh rg40xxv adb:DEVICE_SERIAL
 ```
 
-`validate-on-device.sh` logs in to the device over SSH, so turn on Wi-Fi in
-NextUI's settings first. The root password defaults to `root`. It checks the
-system identity, partition layout and update slots, boot speed, hardware,
-NextUI, the developer services and resource use, then prints how many checks
-passed and failed.
+Over SSH, turn on Wi-Fi in your frontend's settings first (the root password
+defaults to `root`). Over USB, pass `adb:<serial>` (from `adb devices`). It
+checks the system identity, partition layout and update slots, boot speed,
+hardware, active frontend, developer services and resource use, then prints how
+many checks passed and failed.
 
 ## Boot timing
 
@@ -377,8 +378,9 @@ To prepare and build from a firmware image in one step, without the bundle:
 `build-rootfs.sh` runs `build-audio-module.sh <target>`, which compiles BaseOS's
 custom kernel modules for the target's exact vendor kernel: `h700_speaker_amp.ko`
 (speaker and headphone pop repair), `h700_rumble_pwm.ko` (smoother software PWM
-rumble), `h700_late_usb.ko` (deferred USB host controllers), and
-`h700_late_sdc1.ko` (deferred Wi-Fi SDIO controller). The build uses a pinned
+rumble), `h700_panel_refresh.ko` (live LCD panel refresh-rate control),
+`h700_late_usb.ko` (deferred USB host controllers), and `h700_late_sdc1.ko`
+(deferred Wi-Fi SDIO controller). The build uses a pinned
 kernel source archive and compiler, the target's own kernel configuration, and
 symbol versions recovered from the vendor kernel. It keeps its own cache, apart
 from `work/tools`, and rebuilds when the module sources, build inputs or
@@ -426,8 +428,11 @@ debugging history out of them. Those belong with the experiment in
   works, and how updates migrate existing cards
 - [Vulkan](docs/13-vulkan.md): Mesa PanVK on the stock `mali_kbase` driver,
   drawing to fbdev
+- [Runtime panel refresh rate](docs/14-panel-refresh-rate.md): live LCD panel
+  refresh-rate sysfs ABI, `baseos-refresh`, and visual calibration tool
 
-The experiments hold the measurements behind the boot changes:
+The experiments hold the measurements and architectural decisions behind major
+changes:
 
 - [Boot-speed experiments](experiments/h700-boot-speed/README.md): the
   measurements behind each change, and the tools that took them
@@ -436,3 +441,6 @@ The experiments hold the measurements behind the boot changes:
 - [RG SP boot timing](experiments/rgsp-boot-timing/README.md): stage times from
   the hardware counter, and repeated comparisons of the gzip and original
   kernels, kept apart from LED-on and frontend measurements
+- [v1.6.0 udev, PortMaster, power, and panel refresh decisions](experiments/v1.6.0-portmaster-and-udev/README.md):
+  on-device `baseos-udevd` vs `systemd-udevd` benchmarks, the PortMaster OS
+  contract rationale, and v1.6.0 hardware design notes

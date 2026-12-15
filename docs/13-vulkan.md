@@ -17,7 +17,9 @@ GLES continues to come from the vendor Mali blob. Frontends that do not load
 Because `/` is mounted read-only, `/root/.cache` links to `/data/cache` and
 `frontend-session` and `/etc/profile` default `XDG_CACHE_HOME=/data/cache` and
 `MESA_SHADER_CACHE_MAX_SIZE=32M` so PanVK's shader cache works out of the box
-without filling the 128 MiB `/data` partition.
+without filling the 128 MiB `/data` partition. At boot, `rcS` also prunes
+`/data/cache/*` if `/data` has fewer than 24 MiB free so cache growth can never
+starve update or Bluetooth/SSH state.
 
 ## Source
 
@@ -53,11 +55,13 @@ references two newer glibc symbols that `vulkan/compat.c` supplies with hidden
 visibility inside the driver. `vulkan/build.sh` verifies that neither output
 library requires anything newer than `GLIBC_2.31`.
 
-## Measured on the RG CubeXX
+## Measured on hardware
 
-| Test | Result |
+| Device / Test | Result |
 | --- | --- |
-| Compute and draw checks from the PanVK branch | 0 errors |
-| `VK_KHR_display` FIFO swapchain, 720x720 | 59.6 fps |
-| Same, rotated 90 or 270 | 30 fps (the rotated copy takes more than one frame) |
-| hakuX (Xbox), Halo 2 | Renders; CPU-bound |
+| RG CubeXX: compute and draw checks from the PanVK branch | 0 errors |
+| RG CubeXX: `VK_KHR_display` FIFO swapchain, 720x720 | 59.6 fps |
+| RG CubeXX: same, rotated 90 or 270 | 30 fps (the rotated copy takes more than one frame) |
+| RG CubeXX: hakuX (Xbox), Halo 2 | Renders; CPU-bound |
+| RG SP (720x480): PanVK 1.3 compute shader + `VK_KHR_display` | PASS (`mesa_shader_cache` populated in `/data/cache`) |
+| RG28XX (480x640 rotated 90° CCW): PanVK 1.3 compute shader + `VK_KHR_display` | PASS (upright `640x480` display mode, `mesa_shader_cache` populated in `/data/cache`) |

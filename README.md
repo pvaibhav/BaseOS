@@ -9,26 +9,27 @@ handles the hardware and starts your choice of frontend:
 
 ## Startup time
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 2.65 seconds in v1.6.0-pre](assets/boot-times.svg)
+![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](assets/boot-times.svg)
 
-These times include kernel loading but not frontend loading. The dotted point is
-the current v1.6.0 pre-release (`2.65 s` on RG SP, `2.56 s` on RG28XX).
+These times include kernel loading but not frontend loading (measured across
+warm restarts on RG SP; `2.58 s` on RG SP and `2.61 s` on RG28XX in v1.6.0).
 
 v1.4.0 also loads NextUI about 0.7 seconds faster and Slot about 0.3 seconds
-faster; v1.6.0-pre brings RG SP power-on to Slot's first frame down to 5.45 s.
+faster; v1.6.0 brings RG SP power-on to Slot's first frame down to about 5.1 s.
 
 ## Features
 
-- Display, sound, controls, Wi-Fi, HDMI, LEDs and deep sleep support (plus
-  Vulkan via PanVK, supplemental USB audio drivers, and smoother software PWM
-  rumble on current `main` / v1.6.0 builds).
-- A small system with minimal background activity.
+- Display, sound, controls, Wi-Fi, HDMI, LEDs, deep sleep, Vulkan (via Mesa
+  PanVK), supplemental USB audio drivers, smoother software PWM rumble, and
+  experimental live panel refresh-rate control (`baseos-refresh`).
+- A small, read-only root system with minimal background activity, reliable
+  reboot and poweroff, and lean OS primitives (`baseos-udevd`, static
+  `/bin/bash`) for frontend-owned PortMaster runtimes.
 - Automatic expansion to use the full SD card on first boot.
 - Updates by copying one file to your card. Games, saves and settings stay put.
-- SSH/SFTP over Wi-Fi and adb over USB (using
-  [ewdb](https://github.com/BrandonKowalski/ewdb) on `main` / v1.6.0 builds),
-  enabled by default.
-- USB storage mode to access your card from a computer.
+- SSH/SFTP over Wi-Fi and modern adb over USB (using
+  [ewdb](https://github.com/BrandonKowalski/ewdb)), enabled by default.
+- Dedicated USB storage mode to access your card from a computer.
 - Optional startup sound: put `startup_sound.wav` at the root of TF1's BASEOS
   partition. Use a short WAV clip; other formats are not supported.
 
@@ -121,9 +122,9 @@ doesn't start automatically, hold Power for 3–4 seconds. Release Power when it
 starts, but keep holding MENU until you see **"USB STORAGE: EJECT BEFORE
 RESTART"**.
 
-Eject the drive on your computer before restarting the handheld. On `main` /
-v1.6.0 builds, USB storage mode turns off adb while active; restart without
-holding MENU to return to normal.
+Eject the drive on your computer before restarting the handheld. USB storage
+mode turns off adb while active; restart without holding MENU to return to
+normal.
 
 ## Supported devices
 

@@ -128,8 +128,11 @@ build. `validate-on-device.sh` checks `ewdbd`, its target config, FunctionFS
 mount and `ep1` readiness, the bound UDC value, and absence of a TCP 5555
 listener.
 
-RG40XX V hardware validation covered cable-connected startup, root shell,
-checksum-matched file transfer, and TF1 export to macOS with eject/restart on
-the earlier `adbd` daemon. On-device validation of `ewdbd`, single-function USB
-mass storage on Windows/macOS, and whole-card TF2 behavior still need
-real-hardware checks.
+RG SP and RG28XX hardware validation covered cable-connected startup with
+`ewdbd`, `shell_v2` exit codes and split stdout/stderr, `9.2–9.3 MB/s`
+checksum-matched push/pull, `adb forward` and `adb reverse`, `getprop`,
+`logcat`, `screencap`, clean refusal of `adb tcpip 5555`, and `soft_connect`
+recovery after `adb kill-server`. Single-function USB mass storage (MENU held,
+adb disabled) was verified physically on RG SP, and earlier TF1 export/eject
+validation also ran on RG40XX V. Single-function USB mass storage on Windows
+and whole-card TF2 behavior still need real-hardware checks.

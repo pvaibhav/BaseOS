@@ -26,7 +26,8 @@ All 11 supported Anbernic H700 models drive their internal RGB LCD from
 - Writes are refused with `-EBUSY` when `TCON0` is inactive (HDMI output or
   blanked display).
 - Stock registers are captured on first active LCD read and automatically
-  restored on `PM_SUSPEND_PREPARE`, module unload, and frontend exit/respawn
+  restored on `PM_SUSPEND_PREPARE` (preserving `PLL_EN` when the display is
+  already blanked), module unload, and frontend exit/respawn
   (`frontend-session`).
 
 ## Standardized sysfs ABI (`/sys/kernel/baseos_panel/`)

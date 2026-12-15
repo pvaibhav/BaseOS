@@ -46,7 +46,7 @@ ABI checks, and keeps ARMHF libraries as harvested. See
 
 | Path | Purpose |
 | --- | --- |
-| `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences and update state |
+| `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences, update state, and writable cache (`/data/cache`, auto-pruned at boot if `<24 MiB` free) |
 | `/usr/lib` | Read-only squashfs image of the libraries, kernel modules and firmware |
 | `/mnt/sdcard` | Active frontend card: usable TF2 p1, otherwise TF1 p7 |
 | `/mnt/SDCARD` | Compatibility symlink to `/mnt/sdcard` |
@@ -113,19 +113,21 @@ getty. It invokes `rcK` on shutdown.
 `rcS` runs these steps in order:
 
 1. Mount kernel interfaces. Give `/dev/input` the modification time 1, which
-   SDL's gamepad scan needs when there is no udev; see
+   SDL's gamepad scan needs when SDL runs without `libudev`; see
    [boot files](12-kernel-gzip.md#a-side-effect-on-devinput). If the kernel
    mounted `/` read-only and recorded ext4 errors exist, run `e2fsck -y` and
-   leave `/` read-only. Mount the `/usr/lib` image. Mount the tmpfs filesystems.
-   Apply SP Super Standby where supported. Mount `debugfs` for the HDMI
-   display-control and MENU GPIO interfaces.
+   leave `/` read-only. Mount the `/usr/lib` image. Link `/dev/fd`, `/dev/stdin`,
+   `/dev/stdout` and `/dev/stderr` into `/proc/self/fd`. Mount the tmpfs
+   filesystems. Apply SP Super Standby where supported. Mount `debugfs` for the
+   HDMI display-control and MENU GPIO interfaces.
 2. Handle charger-origin startup before ordinary initialization; see
    [charger-only boot](11-charger-only-boot.md).
-3. Start Mali in the background. Mount `/data`, accept the native boot
-   (`native-health --accept`), then load `h700_late_usb.ko`,
-   `h700_rumble_pwm.ko`, and (where shipped) the USB audio modules in the
-   background. Check the system-update trial only when `/data/update/state`
-   exists.
+3. Start Mali in the background. Mount `/data` (pruning `/data/cache/*` if
+   fewer than 24 MiB remain free), accept the native boot
+   (`native-health --accept`), then start `h700_late_usb.ko`,
+   `h700_rumble_pwm.ko`, `h700_panel_refresh.ko`, `baseos-udevd`, and (where
+   shipped) the USB audio modules in the background. Check the system-update
+   trial only when `/data/update/state` exists.
 4. Restore `/run/localtime` inline from `/data/timezone` (deferring `baseos-ntp`
    by 2 s when enabled), restore entropy, and read the RTC as UTC with
    `hwclock -u -s`. On targets with Wi-Fi or Bluetooth, start radio
@@ -150,8 +152,10 @@ getty. It invokes `rcK` on shutdown.
 8. Start SSH/SFTP and USB adb through `/etc/init.d/dev` in the background after
    a 2 s delay so they do not contend with the frontend's first frame.
 
-Services that need a network do not block frontend startup. There is no udev
-or mdev; devtmpfs provides device nodes. Bluetooth starts D-Bus on demand.
+Services that need a network do not block frontend startup. `devtmpfs` provides
+device nodes, and `baseos-udevd` populates `/run/udev/data` for input devices
+and rebroadcasts `libudev` hotplug events without shipping `systemd-udevd`.
+Bluetooth starts D-Bus on demand.
 
 ## 4. Frontend session
 
