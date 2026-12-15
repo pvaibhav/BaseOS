@@ -11,6 +11,47 @@
 os_sleep=/sys/class/power_supply/axp2202-battery/os_sleep
 [ -w "$os_sleep" ] && printf '16' > "$os_sleep"
 grep -q ' /dev devtmpfs ' /proc/mounts || /bin/mount -t devtmpfs dev /dev
+# The kernel clock counts from zero until the RTC sets it, and the input devices
+# register before that. A kernel that registers the last of them within its
+# first second leaves /dev/input with a modification time of zero. SDL's
+# gamepad scan without udev starts from that same value, sees no change and
+# never looks. Stock startup registered them in the second second, so give the
+# directory the time it always had. -c: never create a file in its place.
+/bin/touch -c -d @1 /dev/input 2>/dev/null
+
+# Root filesystem. The vendor initramfs used to mount it writable after e2fsck.
+# BaseOS keeps the root filesystem mounted read-only; writable runtime state
+# lives on tmpfs (/run, /tmp, /var) and persistent userdata (/data). When a boot
+# arrives here with recorded ext4 errors on mmcblk0p5, run e2fsck once and log
+# the outcome while leaving / read-only.
+root_opts=
+while read -r _ root_dir _ root_o _; do
+	[ "$root_dir" != / ] || root_opts=$root_o
+done < /proc/mounts
+case ",$root_opts," in *,ro,*)
+	root_errors=0
+	[ ! -r /sys/fs/ext4/mmcblk0p5/errors_count ] \
+		|| read -r root_errors < /sys/fs/ext4/mmcblk0p5/errors_count
+	if [ "$root_errors" != 0 ] && [ -x /usr/sbin/e2fsck ]; then
+		root_fsck=0
+		/usr/sbin/e2fsck -y /dev/mmcblk0p5 >/dev/null 2>&1 || root_fsck=$?
+		echo "baseos: root filesystem had $root_errors recorded errors; e2fsck exit $root_fsck" > /dev/kmsg
+	fi
+	;;
+esac
+
+# /usr/lib. A composed image keeps the libraries in a squashfs file and the
+# directory empty. The card reads about 20 MB/s and a frontend loads most of
+# the 19 MB GPU library before its first frame. Compressed, that is half the
+# card time, and LZ4 unpacks faster than the card delivers. Everything that runs
+# before this line is static. A rootfs that still has its libraries in the
+# directory, like the bare tree the QEMU test boots, has no such file.
+usr_lib_image=/usr/share/baseos/usr-lib.sqfs
+if [ -f "$usr_lib_image" ]; then
+	/bin/mount -t squashfs -o loop,ro,nodev,nosuid "$usr_lib_image" /usr/lib 2>/dev/null \
+		|| echo 'baseos: the /usr/lib image did not mount; no dynamic program can start' > /dev/kmsg
+fi
+
 /bin/mkdir -p /dev/pts /dev/shm
 /bin/mount -t devpts -o gid=5,mode=620 devpts /dev/pts
 # debugfs: the sunxi disp2 driver's only display-output control surface is
@@ -38,6 +79,13 @@ case "$boot_mode" in
 		;;
 esac
 if [ "$boot_mode" = 1 ]; then
+	# Native loader acceptance precedes charger waits and intentional poweroff.
+	# A failed check leaves its pending attempt/watchdog for stock recovery.
+	if [ -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ]; then
+		if ! /usr/sbin/native-health --accept-charger; then
+			while :; do /bin/sleep 60; done
+		fi
+	fi
 	# This blocks rcS (and therefore init's respawns) until explicit boot
 	# intent. No GPU, network, card mount or update-trial work has begun.
 	while ! /usr/sbin/baseos-charger; do /bin/sleep 60; done
@@ -46,10 +94,6 @@ fi
 # /var skeleton (tmpfs). Persistent pieces live on /data and are linked below.
 /bin/mkdir -p /var/lib /var/log /var/tmp /var/lib/alsa /var/lib/bluealsa /var/empty
 /bin/ln -s /run /var/run
-
-# Stock loads the Bluetooth wake-handshake driver during early boot
-# (/etc/modules); its probe drives BT_WAKE (PG17) high. Keep that state.
-[ ! -f /lib/modules/rtl_btlpm.ko ] || /sbin/insmod /lib/modules/rtl_btlpm.ko 2>/dev/null
 
 # GPU: the build strips debug data from the vendor module. Load it in the
 # background to overlap startup; frontend-session waits for /dev/mali0.
@@ -65,22 +109,63 @@ fi
 
 # Persistent state partition (p6, label "userdata"). It survives system
 # updates: an A/B slot flip only moves the rootfs partition.
-/bin/mkdir -p /data
+[ -d /data ] || /bin/mkdir -p /data
 if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
 fi
 /bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear
 /bin/ln -sfn /data/bluetooth /var/lib/bluetooth
 
+# Native loader health is independent of root-slot trial confirmation. Finish
+# it before either updater command can reboot; USB/no-frontend boots qualify.
+# A refusal still ends in the watchdog's restart into stock, exactly as before;
+# its reason goes onto /data first, where the next start's log and
+# diagnostics pick it up. Only this failure path writes anything.
+if [ -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ]; then
+	if ! native_health=$(/usr/sbin/native-health --accept 2>&1); then
+		native_health=$(printf '%s' "$native_health" | tr '\n' ' ')
+		native_health=${native_health% }
+		case "$native_health" in *'mismatched generation'*)
+			native_health="$native_health (expected on the first start after an update: the fast loader on the card is the earlier version's; the stock start that follows installs the new one)" ;;
+		esac
+		read -r native_up _ < /proc/uptime 2>/dev/null || native_up=0
+		[ ! -d /data/boot-native-v1 ] \
+			|| printf 'native: a fast start reached Linux but failed its health check (%s s): %s\n' \
+				"$native_up" "$native_health" >> /data/boot-native-v1/install.log 2>/dev/null
+		printf '%s An earlier start with the fast loader reached Linux but failed its health check: %s\n' \
+			"$native_up" "$native_health" >> /data/baseos-boot.log 2>/dev/null
+		sync
+		while :; do /bin/sleep 60; done
+	fi
+fi
+
+# USB host controllers: the boot files hold back every one except the one the
+# OTG port needs, so the kernel does not spend 0.3 s starting them before init.
+# Load this after native acceptance so the PMIC/display accept wait stays minimal.
+[ ! -f /lib/modules/h700_late_usb.ko ] || /sbin/insmod /lib/modules/h700_late_usb.ko 2>/dev/null &
+[ ! -f /lib/modules/h700_rumble_pwm.ko ] || /sbin/insmod /lib/modules/h700_rumble_pwm.ko 2>/dev/null &
+
 # A freshly updated slot is on trial until a frontend session starts. Count the
 # boots that never got that far and restore the previous slot if this one
 # cannot. No-op unless an update is in its trial window.
-[ -x /usr/sbin/baseos-update ] && /usr/sbin/baseos-update boot-check
+[ -f /data/update/state ] && [ -x /usr/sbin/baseos-update ] && /usr/sbin/baseos-update boot-check
 
-# Restore the selected timezone. /etc/localtime is baked as a symlink to
-# /run/localtime because the root filesystem is read-only; timedatectl keeps
-# the selected zone name on the persistent /data partition.
-[ -x /usr/bin/timedatectl ] && /usr/bin/timedatectl apply 2>/dev/null
+# Restore the selected timezone and deferred NTP daemon without spawning a
+# shell wrapper on the hot path. /etc/localtime symlinks into /run/localtime.
+tz=Etc/UTC
+if [ -s /data/timezone ]; then
+	IFS= read -r tz_cand < /data/timezone || :
+	case "$tz_cand" in ''|/*|*..*) ;; *)
+		[ ! -f "/usr/share/zoneinfo/$tz_cand" ] || tz=$tz_cand ;;
+	esac
+fi
+/bin/ln -sfn "/usr/share/zoneinfo/$tz" /run/localtime
+if [ -s /data/ntp-enabled ]; then
+	IFS= read -r ntp_on < /data/ntp-enabled || :
+	if [ "$ntp_on" = yes ] && [ -x /usr/sbin/baseos-ntp ]; then
+		(sleep 2; /usr/sbin/baseos-ntp run </dev/null >> /var/log/baseos-ntp.log 2>&1) &
+	fi
+fi
 
 # Entropy: restore last boot's seed (kernel 4.9 is slow to gather on its own).
 [ -f /data/random-seed ] && /bin/cat /data/random-seed > /dev/urandom 2>/dev/null
@@ -93,7 +178,9 @@ fi
 # busybox looks for it at /var/lib/hwclock/adjtime, and /var is tmpfs.
 /sbin/hwclock -u -s 2>/dev/null &
 
-# WiFi initialization stays in the background: never delay frontend handoff.
+[ ! -r /etc/baseos-release ] || . /etc/baseos-release
+
+# Radio initialization stays in the background: never delay frontend handoff.
 # The vendor kernel can enumerate the bootloader-powered SDIO card, then turn
 # off its unused WLAN regulator. Discard that stale card while power is still
 # off, before 8821cs powers it up and registers its driver. Otherwise the driver
@@ -108,64 +195,80 @@ fi
 # radio off), keep it off for a stock-length interval, and load again. Remember
 # that on /data so later boots hold the first load instead of failing first.
 # Units whose first attempt works, the common case, are unaffected.
+if [ "${BASEOS_BLUETOOTH:-1}" != 0 ] || [ "${BASEOS_WIFI:-1}" != 0 ]; then
 (
-	wifi_slow=/data/wifi-slow-radio
-	wifi_off_cs=500                 # power-off interval, centiseconds (stock: ~380)
-	wifi_cut_cs=185                 # kernel disables the WLAN supply about here
-	wifi_uptime() {                 # centiseconds; empty when unavailable
-		read -r wifi_up _ < /proc/uptime 2>/dev/null || wifi_up=
-		wifi_up="${wifi_up%.*}${wifi_up#*.}"
-		while [ "${wifi_up#0}" != "$wifi_up" ]; do wifi_up="${wifi_up#0}"; done
-	}
-	wifi_hold_until() {             # bounded wait for uptime >= $1 cs
-		wifi_n=0
-		wifi_uptime
-		while [ -n "$wifi_up" ] && [ "$wifi_up" -lt "$1" ] && [ "$wifi_n" -lt 80 ]; do
-			sleep 0.25 2>/dev/null || sleep 1
-			wifi_n=$((wifi_n + 1))
-			wifi_uptime
-		done
-	}
-	wifi_load() {
-		wifi_rf=/sys/class/misc/sunxi-wlan/rf-ctrl
-		if [ -w "$wifi_rf/scan_device" ] && [ -r "$wifi_rf/power_state" ] \
-			&& read -r wifi_power < "$wifi_rf/power_state" && [ "$wifi_power" = 0 ]; then
-			printf '1\n' > "$wifi_rf/scan_device"
-			wifi_wait=0
-			for wifi_card in /sys/bus/sdio/devices/*; do
-				while [ -d "$wifi_card" ] && [ "$wifi_wait" -lt 20 ]; do
-					sleep 0.05
-					wifi_wait=$((wifi_wait + 1))
-				done
-			done
-		fi
-		/sbin/insmod /lib/modules/8821cs.ko 2>/dev/null
-		wifi_wait=0
-		while [ ! -d /sys/class/net/wlan0 ] && [ "$wifi_wait" -lt "$1" ]; do
-			sleep 0.25 2>/dev/null || sleep 1
-			wifi_wait=$((wifi_wait + 1))
-		done
-	}
-	if [ -e "$wifi_slow" ]; then
-		echo 'baseos: wifi: holding the driver load for a slow-resetting radio' > /dev/kmsg
-		wifi_hold_until $((wifi_cut_cs + wifi_off_cs))
-		wifi_load 40
-	else
-		wifi_load 8
-		if [ ! -d /sys/class/net/wlan0 ]; then
-			echo 'baseos: wifi: no wlan0 after the first load; retrying after a longer power-off' > /dev/kmsg
-			/sbin/rmmod 8821cs 2>/dev/null
-			: > "$wifi_slow" 2>/dev/null
-			wifi_uptime
-			[ -n "$wifi_up" ] && wifi_hold_until $((wifi_up + wifi_off_cs)) || sleep 5
-			wifi_load 40
-		fi
+	# Stock loads the Bluetooth wake-handshake driver during early boot
+	# (/etc/modules); its probe drives BT_WAKE (PG17) high. Keep that state,
+	# and keep it ahead of the WiFi driver. Loading it takes about 40 ms.
+	if [ "${BASEOS_BLUETOOTH:-1}" != 0 ] && [ -f /lib/modules/rtl_btlpm.ko ]; then
+		/sbin/insmod /lib/modules/rtl_btlpm.ko 2>/dev/null
 	fi
-	if [ -d /sys/class/net/wlan0 ]; then
-		rfkill unblock wifi 2>/dev/null || true
-		ip link set wlan0 up 2>/dev/null || true
+	if [ "${BASEOS_WIFI:-1}" != 0 ]; then
+		wifi_slow=/data/wifi-slow-radio
+		wifi_off_cs=500                 # power-off interval, centiseconds (stock: ~380)
+		wifi_cut_cs=185                 # kernel disables the WLAN supply about here
+		wifi_first_cs=380               # defer radio bring-up safely past first frame
+		wifi_uptime() {                 # centiseconds; empty when unavailable
+			read -r wifi_up _ < /proc/uptime 2>/dev/null || wifi_up=
+			wifi_up="${wifi_up%.*}${wifi_up#*.}"
+			while [ "${wifi_up#0}" != "$wifi_up" ]; do wifi_up="${wifi_up#0}"; done
+		}
+		wifi_hold_until() {             # bounded wait for uptime >= $1 cs
+			wifi_n=0
+			wifi_uptime
+			while [ -n "$wifi_up" ] && [ "$wifi_up" -lt "$1" ] && [ "$wifi_n" -lt 80 ]; do
+				sleep 0.25 2>/dev/null || sleep 1
+				wifi_n=$((wifi_n + 1))
+				wifi_uptime
+			done
+		}
+		wifi_load() {
+			[ ! -f /lib/modules/h700_late_sdc1.ko ] || /sbin/insmod /lib/modules/h700_late_sdc1.ko 2>/dev/null
+			wifi_rf=/sys/class/misc/sunxi-wlan/rf-ctrl
+			if [ -w "$wifi_rf/scan_device" ] && [ -r "$wifi_rf/power_state" ] \
+				&& read -r wifi_power < "$wifi_rf/power_state" && [ "$wifi_power" = 0 ]; then
+				printf '1\n' > "$wifi_rf/scan_device"
+				wifi_wait=0
+				for wifi_card in /sys/bus/sdio/devices/*; do
+					while [ -d "$wifi_card" ] && [ "$wifi_wait" -lt 20 ]; do
+						sleep 0.05
+						wifi_wait=$((wifi_wait + 1))
+					done
+				done
+			fi
+			/sbin/insmod /lib/modules/8821cs.ko 2>/dev/null
+			wifi_wait=0
+			while [ ! -d /sys/class/net/wlan0 ] && [ "$wifi_wait" -lt "$1" ]; do
+				sleep 0.25 2>/dev/null || sleep 1
+				wifi_wait=$((wifi_wait + 1))
+			done
+		}
+		if [ -e "$wifi_slow" ]; then
+			echo 'baseos: wifi: holding the driver load for a slow-resetting radio' > /dev/kmsg
+			wifi_hold_until $((wifi_cut_cs + wifi_off_cs))
+			wifi_load 40
+		else
+			# Startup now gets here sooner after the kernel cuts the WLAN supply.
+			# The radio keeps the power-off interval it has always had before its
+			# first power-up: start no earlier than startup used to.
+			wifi_hold_until "$wifi_first_cs"
+			wifi_load 8
+			if [ ! -d /sys/class/net/wlan0 ]; then
+				echo 'baseos: wifi: no wlan0 after the first load; retrying after a longer power-off' > /dev/kmsg
+				/sbin/rmmod 8821cs 2>/dev/null
+				: > "$wifi_slow" 2>/dev/null
+				wifi_uptime
+				[ -n "$wifi_up" ] && wifi_hold_until $((wifi_up + wifi_off_cs)) || sleep 5
+				wifi_load 40
+			fi
+		fi
+		if [ -d /sys/class/net/wlan0 ]; then
+			rfkill unblock wifi 2>/dev/null || true
+			ip link set wlan0 up 2>/dev/null || true
+		fi
 	fi
 ) &
+fi
 
 # machine-id (dbus/BlueZ). /etc/machine-id is a baked symlink into /run.
 if [ -s /data/machine-id ]; then
@@ -181,14 +284,64 @@ fi
 # First boot on a fresh flash: grow this card's data partition to fill the
 # whole card (leaving it empty for the user to add a frontend). No-op once the
 # card already fills the disk.
-[ -x /usr/sbin/expand-storage ] && /usr/sbin/expand-storage
+need_expand=1
+if [ -r /sys/class/block/mmcblk0/size ] && [ -r /sys/class/block/mmcblk0p7/start ] \
+	&& [ -r /sys/class/block/mmcblk0p7/size ]; then
+	read -r d_sz < /sys/class/block/mmcblk0/size || d_sz=0
+	read -r p7_st < /sys/class/block/mmcblk0p7/start || p7_st=0
+	read -r p7_sz < /sys/class/block/mmcblk0p7/size || p7_sz=0
+	case "$d_sz/$p7_st/$p7_sz" in *[!0-9/]*) ;; *)
+		[ $((p7_st + p7_sz)) -lt $((d_sz - 34)) ] || need_expand=0 ;;
+	esac
+fi
+if [ "$need_expand" -ne 0 ] && [ -x /usr/sbin/expand-storage ]; then
+	/usr/sbin/expand-storage
+fi
+
+# The second card slot (TF2) is powered and identified by the kernel in the
+# background, about 0.4 s after its controller starts, so its card can still be
+# missing when rcS gets here. Without a wait, a quick boot quietly uses TF1 as
+# the frontend card, or exports the wrong disk in USB-storage mode. The kernel
+# keeps the slot powered only while a card is present or still being
+# identified, so follow its verdict rather than a card-detect level whose
+# polarity is board-specific. An empty slot costs one read; the wait ends at
+# the handoff budget whatever happens.
+tf2_ios=
+for tf2_host in /sys/devices/platform/soc/sdc2/mmc_host/mmc*; do
+	[ -d "$tf2_host" ] && tf2_ios="/sys/kernel/debug/${tf2_host##*/}/ios"
+done
+tf2_powered() {
+	[ -r "$tf2_ios" ] || return 1
+	while IFS= read -r tf2_line; do
+		case "$tf2_line" in
+			'power mode:'*'(off)'*) return 1 ;;
+			'power mode:'*) return 0 ;;
+		esac
+	done < "$tf2_ios"
+	return 1
+}
+tf2_grace=0
+while [ ! -b /dev/mmcblk1p1 ]; do
+	if [ -b /dev/mmcblk1 ]; then
+		# The disk is up; its partitions follow within milliseconds.
+		[ "$tf2_grace" -lt 5 ] || break
+		tf2_grace=$((tf2_grace + 1))
+	else
+		tf2_powered || break
+	fi
+	read -r tf2_up _ < /proc/uptime 2>/dev/null || break
+	tf2_up="${tf2_up%.*}${tf2_up#*.}"
+	while [ "${tf2_up#0}" != "$tf2_up" ]; do tf2_up="${tf2_up#0}"; done
+	[ "${tf2_up:-0}" -lt 250 ] || break
+	sleep 0.01 2>/dev/null || break
+done
 
 # MENU held from power-on selects a one-boot USB-storage maintenance mode. Check
 # the current evdev state once: no timing window, input loop, or normal-boot
 # delay. Because no frontend card has been mounted yet, TF2 can be exported as
 # a complete disk (partition table included); without TF2, export TF1's p7.
 USB_STORAGE_MODE=0
-/bin/mkdir -p /mnt/sdcard
+[ -d /mnt/sdcard ] || /bin/mkdir -p /mnt/sdcard
 if { [ -e /run/boot-menu-held ] || /usr/sbin/boot-menu-held; } \
 	&& [ -x /usr/sbin/usb-storage-mode ] \
 	&& /usr/sbin/usb-storage-mode prepare; then
@@ -213,16 +366,14 @@ if [ "$USB_STORAGE_MODE" -eq 0 ]; then
 	done
 fi
 # Older rootfs images may lack the alias baked into current builds.
-[ "$(readlink /mnt/SDCARD)" = /mnt/sdcard ] || /bin/ln -sfn /mnt/sdcard /mnt/SDCARD
+[ "$(readlink /mnt/SDCARD 2>/dev/null)" = /mnt/sdcard ] || /bin/ln -sfn /mnt/sdcard /mnt/SDCARD
 
+# One header per boot. Everything else in the log belongs to the boot above it.
 . /usr/share/baseos/boot-log.sh
 select_boot_log
 read -r boot_id < /proc/sys/kernel/random/boot_id
-log "=== BaseOS boot $(date '+%Y-%m-%d %H:%M:%S') ($boot_id) ==="
+log "=== BaseOS boot $(date '+%Y-%m-%d %H:%M:%S'), BaseOS ${BASEOS_VERSION:-?} for ${BASEOS_TARGET:-?}, boot ${boot_id%%-*} ==="
 flush_early_boot_log
-if [ "$LOG" = /mnt/sdcard/baseos-boot.log ]; then
-	log "rcS reached card mount"
-fi
 
 # BaseOS settings always come from TF1, even when TF2 holds the frontend. Reuse
 # TF1 at /mnt/sdcard, or briefly mount it read-only for config and update scans.
@@ -233,7 +384,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ]; then
 	if grep -q '^/dev/mmcblk0p7 /mnt/sdcard ' /proc/mounts; then
 		BASEOS_CONFIG=/mnt/sdcard/baseos.conf
 	else
-		/bin/mkdir -p /mnt/system
+		[ -d /mnt/system ] || /bin/mkdir -p /mnt/system
 		if /bin/mount -t vfat -o ro /dev/mmcblk0p7 /mnt/system 2>/dev/null; then
 			TF1_CONFIG_MOUNTED=1
 			BASEOS_CONFIG=/mnt/system/baseos.conf
@@ -247,10 +398,31 @@ fi
 # inactive rootfs slot, verifies it, flips the GPT and reboots. Storage mode
 # leaves every card file to the USB host; the update runs on the next normal
 # boot after the user ejects and restarts without MENU.
-if [ "$USB_STORAGE_MODE" -eq 0 ]; then
-	[ -x /usr/sbin/baseos-update ] && /usr/sbin/baseos-update apply
+if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-update ]; then
+	has_bosupd=0
+	for upd_file in /mnt/sdcard/*.bosupd; do
+		[ -f "$upd_file" ] || continue
+		has_bosupd=1
+		break
+	done
+	if [ "$has_bosupd" -eq 0 ] && [ "$TF1_CONFIG_MOUNTED" -eq 1 ]; then
+		for upd_file in /mnt/system/*.bosupd; do
+			[ -f "$upd_file" ] || continue
+			has_bosupd=1
+			break
+		done
+	fi
+	[ "$has_bosupd" -eq 0 ] || /usr/sbin/baseos-update apply
 fi
-[ "$TF1_CONFIG_MOUNTED" -eq 0 ] || /bin/umount /mnt/system
+if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -f /usr/share/baseos/native/capsule.bin ] \
+	&& [ -x /usr/sbin/native-health ]; then
+	if ! wake_sync=$(/usr/sbin/native-health --sync-wake-dram 2>&1); then
+		log "wake DRAM sync failed${wake_sync:+: $wake_sync}"
+	fi
+fi
+# Unmounting waits for the kernel's next quiet point, about 60 ms. Nothing
+# below needs TF1 gone first, so let it finish beside the rest.
+[ "$TF1_CONFIG_MOUNTED" -eq 0 ] || /bin/umount /mnt/system &
 
 # Attach the audio repair before init can start a frontend and open the codec.
 # The module verifies the running kernel and idle audio state before attaching.
@@ -265,7 +437,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound ]; then
 	/usr/sbin/baseos-startup-sound </dev/null >/run/startup-sound.log 2>&1 &
 fi
 
-# Dev image extras (serial getty is in inittab; this starts SSH).
-[ -x /etc/init.d/dev ] && /etc/init.d/dev &
+# Dev image extras (serial getty is in inittab; delay SSH/ADB past first frame).
+[ -x /etc/init.d/dev ] && (sleep 2; /etc/init.d/dev) &
 
 : # rcS must succeed; init proceeds to respawn frontend-session

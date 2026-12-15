@@ -1,0 +1,49 @@
+Build with the /usr/lib image, installed on the RG SP by the normal updater, 2026-10-14
+The card ran build v1.3.0-11-ga2ba8c3 from slot A. The file
+baseos-rgsp-1.3.0.bosupd (build v1.3.0-14-g05f61c0, 54,917,120 bytes) was
+copied to the frontend card and the device restarted. The updater wrote slot B,
+restarted, and the new build confirmed itself. That took 99 s from the restart
+command to 16 s of uptime on the new build.
+
+State afterwards
+  baseos-update status   version 1.3.0 (v1.3.0-14-g05f61c0), slot B (active LBA 1482752,
+                         inactive LBA 434176), trial none (committed), no payload left on the card
+  first boot             before Linux 2.716 s, Linux to handoff 1.395 s, combined 4.111 s
+  root                   /dev/root / ext4 rw,noatime,nodiratime,nobarrier,noauto_da_alloc,data=ordered
+  /usr/lib               /dev/loop0 /usr/lib squashfs ro,nosuid,nodev,relatime
+  loop device            /dev/loop0: 0 /usr/share/baseos/usr-lib.sqfs
+  root usage             89.0 MiB of 487.6 MiB (114.3 MiB before)
+  modules                8821cs h700_speaker_amp rtl_btlpm mali_kbase h700_late_usb
+  USB root hubs          6
+  GPU, Wi-Fi, frontend   /dev/mali0 present, wlan0 present, nextui.elf running
+  kernel log             no ext4 or squashfs error, oops or panic
+
+Four warm restarts (seconds from the hardware counter's origin; the sampler of
+first-frame-test-rcS.patch was in the startup script for these)
+  before Linux 3.017  Linux to handoff 1.323  combined 4.340
+  before Linux 2.747  Linux to handoff 1.314  combined 4.062
+  before Linux 2.750  Linux to handoff 1.397  combined 4.146
+  before Linux 2.749  Linux to handoff 1.399  combined 4.148
+First frame at 3.82, 3.93, 4.18 and 4.19 s of uptime; see first-frame-squashfs-preload.txt.
+
+Restart method: the root remounts read-only with the image mounted, as before.
+
+Sleep and wake on that build
+  [   50.253822] Suspended for 27.831 seconds
+  [   50.964520] PM: resume of devices complete after 788.714 msecs
+  Afterwards /usr/lib was still the squashfs mount, six USB root hubs, wlan0 and
+  /dev/mali0 were present and nextui.elf was running.
+
+validate-on-device.sh on that build: 41 passed, 0 failed (validate-on-device.log).
+Repository tests on its files: test-boot-qemu.sh rgsp and test-update-roundtrip.sh rgsp pass.
+
+Three warm restarts on the unmodified build, without the sampler
+  before Linux 2.722  Linux to handoff 1.341  combined 4.063
+  before Linux 2.748  Linux to handoff 1.338  combined 4.086
+  before Linux 2.789  Linux to handoff 1.389  combined 4.178
+
+Other models
+  build-rootfs.sh and build-image.sh also ran for rg40xxv and rgcubexx. Both
+  images passed the build's own checks of the /usr/lib image. Neither has
+  booted on hardware. tests/test-lib-image.py finds the loop driver and LZ4
+  squashfs in all eleven kernels.

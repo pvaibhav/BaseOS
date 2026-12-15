@@ -68,6 +68,7 @@ chk "battery sysfs (AXP2202)"          "test -r /sys/class/power_supply/axp2202-
 chk "thermal zones"                    "test -r /sys/class/thermal/thermal_zone0/temp"
 chk "deep sleep available (mem)"       "grep -q mem /sys/power/state"
 chk "rumble sysfs (moto)"              "test -w /sys/class/power_supply/axp2202-battery/moto"
+chk "rumble PWM module loaded (h700_rumble_pwm)" "grep -q h700_rumble_pwm /proc/modules"
 if [ "$BASEOS_EXPECTED_WIFI" = 1 ]; then
 	chk "wifi module loaded (8821cs)"  "grep -q 8821cs /proc/modules"
 	chk "wifi interface (wlan0)"       "test -d /sys/class/net/wlan0"
@@ -83,6 +84,15 @@ chk "keymon running"                   "pidof keymon.elf"
 echo "=== dev services ==="
 chk "sftp-server present + executable"  "test -x /usr/libexec/sftp-server"
 chk "adbd running"                      "pidof adbd"
+# The boot files hold back five USB host controllers and h700_late_usb.ko starts
+# them. Together with EHCI 2 that makes six root hubs, as on the vendor boot.
+chk "USB host module loaded (h700_late_usb)" "grep -q h700_late_usb /proc/modules"
+chk "all six USB host controllers started"   "test \"\$(ls -d /sys/bus/usb/devices/usb[0-9]* | wc -l)\" -ge 6"
+# Images keep /usr/lib in a squashfs file that rcS mounts over the directory.
+chk "/usr/lib is the squashfs image"         "grep -q ' /usr/lib squashfs ro' /proc/mounts"
+chk "dynamic loader is in place"             "test -x /lib/ld-linux-aarch64.so.1"
+# SDL without udev scans for gamepads only when this time is not zero.
+chk "/dev/input has a non-zero time"         "test \"\$(stat -c %Y /dev/input)\" -ne 0"
 chk "adb has no TCP 5555 listener"       "! netstat -lnt 2>/dev/null | grep -q ':5555 '"
 # The adb gadget is bound to the always-present UDC; device (peripheral) mode is
 # auto-selected by the sunxi manager on cable attach. We deliberately do NOT

@@ -36,7 +36,7 @@ echo "$1" >> /tmp/sleep.log
 if [ "$1" = 3600 ]; then
 	# Stop the intentional USB-storage idle loop without waiting an hour.
 	kill -TERM "$PPID"
-elif [ "$1" = 0.1 ] && [ -f /tmp/gpu-ready-after ]; then
+elif [ "$1" = 0.01 ] && [ -f /tmp/gpu-ready-after ]; then
 	if [ "$(wc -l < /tmp/sleep.log)" -ge "$(cat /tmp/gpu-ready-after)" ]; then
 		: > /dev/mali0
 	fi
@@ -57,6 +57,7 @@ EOF
 # passing this file to /bin/sh or executing it directly cannot pass the test.
 cat > /lib/ld-linux-aarch64.so.1 <<'EOF'
 #!/bin/sh
+env > /tmp/frontend-env.log
 [ "$#" -eq 1 ] || exit 90
 case "$1" in
 /mnt/sdcard/System/frontend)
@@ -77,12 +78,14 @@ if [ -f /tmp/slot-exit ]; then exit "$(cat /tmp/slot-exit)"; fi
 EOF
 cat > /tmp/nextui-launch <<'EOF'
 #!/bin/sh
+env > /tmp/frontend-env.log
 [ -s /run/boot-frontend-exec ] || exit 92
 [ "$(cat /tmp/update.log)" = confirm ] || exit 93
 printf 'nextui\nroot=%s\n' "${SLOT_ROOT-unset}" > /tmp/frontend.log
 EOF
 cat > /tmp/spruce-runtime <<'EOF'
 #!/bin/sh
+env > /tmp/frontend-env.log
 [ "$0" = /mnt/SDCARD/spruce/scripts/runtime.sh ] || exit 90
 [ -s /run/boot-frontend-exec ] || exit 92
 [ "$(cat /tmp/update.log)" = confirm ] || exit 93
@@ -91,6 +94,7 @@ printf 'spruce\nroot=%s\nhelper=%s\n' "${SLOT_ROOT-unset}" "$SPRUCE_HELPER" > /t
 if [ -f /tmp/spruce-exit ]; then exit "$(cat /tmp/spruce-exit)"; fi
 EOF
 cat > /tmp/generic-checks <<'EOF'
+env > /tmp/frontend-env.log
 [ -s /run/boot-frontend-exec ] || exit 92
 [ "$(cat /tmp/update.log)" = confirm ] || exit 93
 [ "$PWD" = /mnt/sdcard ] || exit 94
@@ -132,7 +136,8 @@ chmod 644 /tmp/nextui-launch /tmp/installer /tmp/spruce-runtime /tmp/generic-lau
 
 reset() {
 	rm -rf /mnt/sdcard
-	mkdir -p /mnt/sdcard
+	mkdir -p /mnt/sdcard /data/update
+	: > /data/update/state
 	rm -f /tmp/*.log /tmp/no-card /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
 		"$EXPANSION_LOG" /tmp/generic-exit \
 		/run/boot-frontend-exec /run/usb-storage-device \
@@ -174,9 +179,9 @@ card_snapshot() {
 	find /mnt/sdcard -type f -exec sha256sum {} \; | sort
 }
 check_handoff_log() {
-	boot_time=$(cat /run/boot-frontend-exec)
-	grep -Fqx "$boot_time BaseOS boot time: $boot_time s (kernel start to frontend handoff)" "$1"
-	[ "$(grep -c ' BaseOS boot time:' "$1")" -eq "$2" ]
+	[ -s /run/boot-frontend-exec ]
+	grep -Eq '^[0-9.]+ Startup: ([0-9]+\.[0-9]{2} s before Linux, )?[0-9]+\.[0-9]{2} s Linux to menu(, [0-9]+\.[0-9]{2} s total)? \((Slot|MinUI|spruceOS|custom frontend)(, after [0-9.]+ s waiting for the GPU)?\)$' "$1"
+	[ "$(grep -c ' Startup: ' "$1")" -eq "$2" ]
 }
 
 reset
@@ -210,7 +215,7 @@ run_session
 check_handoff_log "$BOOT_LOG" 1
 grep -qx 'earlier session diagnostics' "$BOOT_LOG"
 [ "$(cat /tmp/slot.log)" = "$(printf 'slot stdout\nslot stderr\n')" ]
-[ "$(grep -c ' exec /mnt/sdcard/System/slot ' "$BOOT_LOG")" -eq 2 ]
+[ "$(grep -c ' Frontend started again: Slot$' "$BOOT_LOG")" -eq 1 ]
 ! grep -qE '^slot (stdout|stderr)$' "$BOOT_LOG"
 [ "$(grep -c '^early expansion diagnostics$' "$BOOT_LOG")" -eq 1 ]
 no_legacy_logs
@@ -222,7 +227,7 @@ run_session
 [ "$status" -eq 0 ]
 check_handoff_log "$BOOT_LOG" 2
 grep -qx 'previous boot diagnostics' "$BOOT_LOG"
-[ "$(grep -c ' exec /mnt/sdcard/System/slot ' "$BOOT_LOG")" -eq 3 ]
+[ "$(grep -c -e ' Startup: .*(Slot)$' -e ' Frontend started again: Slot$' "$BOOT_LOG")" -eq 3 ]
 echo 'ok: a later boot appends its timing without discarding prior boot logs'
 
 # The bind-mounted helper is read-only even for container root. An existing
@@ -274,7 +279,7 @@ echo 3 > /tmp/gpu-ready-after
 run_session
 [ "$status" -eq 0 ]
 grep -qx spruce /tmp/frontend.log
-[ "$(grep -c '^0.1$' /tmp/sleep.log)" -eq 3 ]
+[ "$(grep -c '^0.01$' /tmp/sleep.log)" -eq 3 ]
 echo 'ok: spruceOS waits for GPU readiness before handoff'
 
 reset
@@ -353,13 +358,13 @@ rm /dev/mali0
 echo 3 > /tmp/gpu-ready-after
 run_session
 [ "$status" -eq 0 ] && [ -s /tmp/frontend.log ]
-[ "$(grep -c '^0.1$' /tmp/sleep.log)" -eq 3 ]
+[ "$(grep -c '^0.01$' /tmp/sleep.log)" -eq 3 ]
 reset
 slot_card
 rm /dev/mali0
 run_session
 [ "$status" -eq 0 ] && [ -s /tmp/frontend.log ]
-[ "$(grep -c '^0.1$' /tmp/sleep.log)" -eq 30 ]
+[ "$(grep -c '^0.01$' /tmp/sleep.log)" -eq 300 ]
 echo 'ok: Slot shares the bounded GPU readiness wait'
 
 # Both generic forms share card-root cwd, output handling, GPU wait and respawn.
@@ -371,7 +376,7 @@ for kind in binary script; do
 	run_session
 	[ "$status" -eq 0 ]
 	grep -qx generic /tmp/frontend.log
-	[ "$(grep -c '^0.1$' /tmp/sleep.log)" -eq 3 ]
+	[ "$(grep -c '^0.01$' /tmp/sleep.log)" -eq 3 ]
 	[ "$(cat /tmp/generic.log)" = "$(printf 'generic stdout\ngeneric stderr\n')" ]
 	! grep -qE '^generic (stdout|stderr)$' "$BOOT_LOG"
 	[ ! -e /tmp/splash.log ] && [ ! -e /tmp/slot.log ]
@@ -530,12 +535,12 @@ run_session
 [ "$(cat /run/boot-frontend-exec)" = 2.31 ]
 [ "$(cat /run/boot-clock-handoff)" = '2.31 3.414 2.319 5.733' ]
 check_handoff_log "$BOOT_LOG" 1
-grep -Fqx '2.31 BaseOS boot stages: pre-kernel 3.414 s; post-kernel 2.319 s; combined 5.733 s (counter origin to frontend handoff; raw clock)' "$BOOT_LOG"
+grep -Eqx '[0-9.]+ Startup: 3\.41 s before Linux, 2\.32 s Linux to menu, 5\.73 s total \(MinUI\)' "$BOOT_LOG"
 rm /tmp/update.log
 run_session
 [ "$status" -eq 0 ]
 [ "$(cat /tmp/counter-calls)" = called ]
-[ "$(grep -c 'BaseOS boot stages:' "$BOOT_LOG")" -eq 1 ]
+[ "$(grep -c ' s before Linux, ' "$BOOT_LOG")" -eq 1 ]
 echo 'ok: counter stages retain BOOTTIME compatibility and survive respawns'
 
 # Unavailable counters must not prevent the frontend from starting or emit a
@@ -550,8 +555,30 @@ EOF
 run_session
 [ "$status" -eq 0 ]
 check_handoff_log "$BOOT_LOG" 1
-! grep -q 'BaseOS boot stages:' "$BOOT_LOG"
+! grep -q ' s before Linux, ' "$BOOT_LOG"
 echo 'ok: failed counter sampling falls back to uptime-only handoff'
+# The diagnostics helper starts once per boot, in the background, after the
+# first handoff, with the log the session chose. Respawns do not start it again.
+reset
+slot_card
+rm -f /usr/sbin/boot-clock
+cat > /usr/sbin/baseos-diag <<'EOF'
+#!/bin/sh
+printf '%s %s\n' "$*" "$BASEOS_BOOT_LOG" >> /tmp/diag.log
+EOF
+chmod 755 /usr/sbin/baseos-diag
+run_session
+[ "$status" -eq 0 ]
+n=0
+while [ ! -s /tmp/diag.log ] && [ "$n" -lt 50 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+[ "$(cat /tmp/diag.log)" = "--boot $BOOT_LOG" ]
+rm /tmp/update.log
+run_session
+/bin/sleep 0.3
+[ "$(wc -l < /tmp/diag.log)" -eq 1 ]
+! grep -q BASEOS_BOOT_LOG /tmp/frontend-env.log
+rm /usr/sbin/baseos-diag
+echo 'ok: diagnostics start once per boot, after the first handoff'
 
 # The migration guard must short-circuit before executing its helper on all
 # later boots. A pending migration runs before confirming a rootfs update.
@@ -567,13 +594,29 @@ chmod 755 /usr/sbin/baseos-boot-migrate
 run_session
 [ "$status" -eq 0 ]
 [ "$(cat /tmp/migration.log)" = called ]
+[ "$(cat /tmp/frontend.log)" = "$(printf 'nextui\nroot=unset\n')" ]
+# A card that completed the earlier gzip migration still runs the helper: only
+# the boot-pair-v2 marker means the faster pair has been dealt with.
 reset
 nextui_card
 mkdir -p /data/boot-gzip-v1
 echo installed > /data/boot-gzip-v1/complete
 run_session
-[ "$status" -eq 0 ] && [ ! -e /tmp/migration.log ]
-rm /data/boot-gzip-v1/complete
+[ "$status" -eq 0 ]
+[ "$(cat /tmp/migration.log)" = called ]
+[ "$(cat /data/boot-gzip-v1/complete)" = installed ]
+# Any completion text ends it, including a result that carries a note.
+for result in installed already-installed rolled-back 'skipped: target mismatch' \
+	'installed; boot0 left unchanged: unexpected magic'; do
+	reset
+	nextui_card
+	mkdir -p /data/boot-pair-v2
+	echo "$result" > /data/boot-pair-v2/complete
+	run_session
+	[ "$status" -eq 0 ] && [ ! -e /tmp/migration.log ]
+	[ "$(cat /tmp/frontend.log)" = "$(printf 'nextui\nroot=unset\n')" ]
+done
+rm -r /data/boot-pair-v2 /data/boot-gzip-v1
 reset
 nextui_card
 echo /dev/mmcblk1 > /run/usb-storage-device
@@ -586,5 +629,79 @@ run_session
 [ "$status" -eq 143 ]
 [ ! -e /tmp/update.log ] && [ ! -e /tmp/frontend.log ]
 echo 'ok: migration precedes confirmation; completion and maintenance skip it; recovery failure blocks startup'
+
+# No dynamic loader means the /usr/lib image did not mount. Such a boot must
+# not confirm an update trial: the rollback counts exactly these boots.
+rm -f /usr/sbin/baseos-boot-migrate /tmp/migration-fail
+reset
+nextui_card
+mv /lib/ld-linux-aarch64.so.1 /tmp/loader
+run_session
+[ ! -e /tmp/update.log ]
+mv /tmp/loader /lib/ld-linux-aarch64.so.1
+reset
+nextui_card
+run_session
+[ "$status" -eq 0 ] && [ "$(cat /tmp/update.log)" = confirm ]
+echo 'ok: a boot without the dynamic loader does not confirm an update trial'
+
+# Earlier cases run without a release file. When present, all launch methods
+# inherit its values, including quoted, empty and future metadata fields.
+cat > /etc/baseos-release <<'EOF'
+# Generated release metadata fixture.
+BASEOS=1
+BASEOS_PLATFORM=h700
+BASEOS_VERSION=0.1.0
+BASEOS_BUILD=test-build
+BASEOS_TARGET=rg34xxsp
+BASEOS_DEVICE=rg34xx
+BASEOS_MODEL="Anbernic RG34XX SP"
+BASEOS_MODEL_STRING=RG34xxSP
+BASEOS_PANEL_ROTATION_CCW=90
+BASEOS_WIFI=1
+BASEOS_BLUETOOTH=1
+BASEOS_FUTURE_FIELD="future value with spaces"
+BASEOS_OPTIONAL=
+EOF
+cat > /tmp/expected-release-env <<'EOF'
+BASEOS=1
+BASEOS_PLATFORM=h700
+BASEOS_VERSION=0.1.0
+BASEOS_BUILD=test-build
+BASEOS_TARGET=rg34xxsp
+BASEOS_DEVICE=rg34xx
+BASEOS_MODEL=Anbernic RG34XX SP
+BASEOS_MODEL_STRING=RG34xxSP
+BASEOS_PANEL_ROTATION_CCW=90
+BASEOS_WIFI=1
+BASEOS_BLUETOOTH=1
+BASEOS_FUTURE_FIELD=future value with spaces
+BASEOS_OPTIONAL=
+EOF
+LC_ALL=C sort /tmp/expected-release-env > /tmp/expected-release-env.sorted
+for frontend in slot nextui spruce generic-binary generic-script; do
+	reset
+	case "$frontend" in
+		slot) slot_card ;;
+		nextui) nextui_card ;;
+		spruce) spruce_card ;;
+		generic-binary) generic_card binary ;;
+		generic-script) generic_card script ;;
+	esac
+	BASEOS_TARGET=stale BASEOS_MODEL=stale run_session
+	[ "$status" -eq 0 ]
+	grep -E '^BASEOS(_[A-Z0-9_]+)?=' /tmp/frontend-env.log \
+		| LC_ALL=C sort > /tmp/actual-release-env
+	diff -u /tmp/expected-release-env.sorted /tmp/actual-release-env
+	! grep -Eq '^(SD|LAUNCH|FRONTEND|LAUNCH_TYPE|INSTALL_FAILED|CARD_MISSING|LOG)=' \
+		/tmp/frontend-env.log
+	echo "ok: $frontend inherits all release metadata without session-local variables"
+done
+reset
+nextui_card
+rm -f /data/update/state
+run_session
+[ "$status" -eq 0 ] && [ ! -e /tmp/update.log ]
+echo 'ok: steady-state boot without /data/update/state skips baseos-update confirm'
 echo 'frontend session tests passed'
 TEST

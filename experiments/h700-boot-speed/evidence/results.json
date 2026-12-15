@@ -1,0 +1,902 @@
+{
+ "baseline": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 3.456,
+   "min": 3.448,
+   "max": 3.465
+  },
+  "post_kernel_s": {
+   "median": 2.262,
+   "min": 2.248,
+   "max": 2.398
+  },
+  "combined_s": {
+   "median": 5.727,
+   "min": 5.696,
+   "max": 5.853
+  },
+  "kernel_init_s": 1.777,
+  "frontend_card": [
+   "(not recorded)",
+   "(not recorded)",
+   "(not recorded)"
+  ],
+  "boot_ids": [
+   "0641f493-dfbd-46c0-81e2-51eefc2dbc45",
+   "07ad27da-e505-4eaf-9616-b4572fe313c9",
+   "ed229f98-41fa-4471-a943-b1a227faec7a"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.465,
+    "post_kernel_s": 2.262,
+    "combined_s": 5.727
+   },
+   {
+    "pre_kernel_s": 3.456,
+    "post_kernel_s": 2.398,
+    "combined_s": 5.853
+   },
+   {
+    "pre_kernel_s": 3.448,
+    "post_kernel_s": 2.248,
+    "combined_s": 5.696
+   }
+  ]
+ },
+ "cmdline-quiet": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 3.446,
+   "min": 3.433,
+   "max": 3.459
+  },
+  "post_kernel_s": {
+   "median": 2.123,
+   "min": 2.097,
+   "max": 2.138
+  },
+  "combined_s": {
+   "median": 5.571,
+   "min": 5.543,
+   "max": 5.582
+  },
+  "kernel_init_s": 1.641,
+  "frontend_card": [
+   "(not recorded)",
+   "(not recorded)",
+   "(not recorded)"
+  ],
+  "boot_ids": [
+   "43b2f62c-a9b7-4fb8-9418-48bb7da14c73",
+   "30518e26-595f-4125-bf6f-b167ab89fdab",
+   "babc2c04-cb78-4601-9e03-e9b5ff344813"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.459,
+    "post_kernel_s": 2.123,
+    "combined_s": 5.582
+   },
+   {
+    "pre_kernel_s": 3.446,
+    "post_kernel_s": 2.097,
+    "combined_s": 5.543
+   },
+   {
+    "pre_kernel_s": 3.433,
+    "post_kernel_s": 2.138,
+    "combined_s": 5.571
+   }
+  ]
+ },
+ "noinitrd-quiet": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 3.295,
+   "min": 3.269,
+   "max": 3.296
+  },
+  "post_kernel_s": {
+   "median": 1.8,
+   "min": 1.797,
+   "max": 1.903
+  },
+  "combined_s": {
+   "median": 5.096,
+   "min": 5.066,
+   "max": 5.199
+  },
+  "kernel_init_s": 1.523,
+  "frontend_card": [
+   "(not recorded)",
+   "(not recorded)",
+   "(not recorded)"
+  ],
+  "boot_ids": [
+   "d418f9be-66be-49e1-9f7e-9e9cfbc0ab47",
+   "5565da37-216d-40e7-a39b-1725b4427d05",
+   "e16f9518-08be-4fab-9f95-5e56f8b988a5"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.269,
+    "post_kernel_s": 1.797,
+    "combined_s": 5.066
+   },
+   {
+    "pre_kernel_s": 3.296,
+    "post_kernel_s": 1.8,
+    "combined_s": 5.096
+   },
+   {
+    "pre_kernel_s": 3.295,
+    "post_kernel_s": 1.903,
+    "combined_s": 5.199
+   }
+  ]
+ },
+ "nq-uboot-silent": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 3.035,
+   "min": 3.028,
+   "max": 3.057
+  },
+  "post_kernel_s": {
+   "median": 1.887,
+   "min": 1.887,
+   "max": 1.908
+  },
+  "combined_s": {
+   "median": 4.935,
+   "min": 4.922,
+   "max": 4.944
+  },
+  "kernel_init_s": 1.531,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "6952562d-0a6f-4852-a01c-911fe8e9ebb3",
+   "2f48cc75-3695-4051-ae9e-36ef6243e41b",
+   "9acd6e1b-35c0-4662-b7f0-141ece986e3f"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.035,
+    "post_kernel_s": 1.887,
+    "combined_s": 4.922
+   },
+   {
+    "pre_kernel_s": 3.057,
+    "post_kernel_s": 1.887,
+    "combined_s": 4.944
+   },
+   {
+    "pre_kernel_s": 3.028,
+    "post_kernel_s": 1.908,
+    "combined_s": 4.935
+   }
+  ]
+ },
+ "nq-all-silent": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.756,
+   "min": 2.727,
+   "max": 2.765
+  },
+  "post_kernel_s": {
+   "median": 1.857,
+   "min": 1.827,
+   "max": 1.928
+  },
+  "combined_s": {
+   "median": 4.613,
+   "min": 4.592,
+   "max": 4.655
+  },
+  "kernel_init_s": 1.512,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "51dd3286-d156-4a94-aad7-64d2e45e1e4d",
+   "fe6d67cf-9def-4c7b-b50d-d11cbf7ba6a1",
+   "d3b9fd09-5a9f-4320-87df-2c3b2359ed4b"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.727,
+    "post_kernel_s": 1.928,
+    "combined_s": 4.655
+   },
+   {
+    "pre_kernel_s": 2.756,
+    "post_kernel_s": 1.857,
+    "combined_s": 4.613
+   },
+   {
+    "pre_kernel_s": 2.765,
+    "post_kernel_s": 1.827,
+    "combined_s": 4.592
+   }
+  ]
+ },
+ "nqs-usb-b": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.734,
+   "min": 2.726,
+   "max": 2.757
+  },
+  "post_kernel_s": {
+   "median": 1.674,
+   "min": 1.567,
+   "max": 1.717
+  },
+  "combined_s": {
+   "median": 4.4,
+   "min": 4.324,
+   "max": 4.451
+  },
+  "kernel_init_s": 1.371,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat"
+  ],
+  "boot_ids": [
+   "8cde8371-2ccc-4da4-8f64-ef8511cceb39",
+   "2768bf88-49f5-40cb-96a7-3879c33338f1",
+   "06148075-c7bb-4073-a252-df4d2e4ff056"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.734,
+    "post_kernel_s": 1.717,
+    "combined_s": 4.451
+   },
+   {
+    "pre_kernel_s": 2.726,
+    "post_kernel_s": 1.674,
+    "combined_s": 4.4
+   },
+   {
+    "pre_kernel_s": 2.757,
+    "post_kernel_s": 1.567,
+    "combined_s": 4.324
+   }
+  ]
+ },
+ "traced": {
+  "boots": 2,
+  "pre_kernel_s": {
+   "median": 2.728,
+   "min": 2.717,
+   "max": 2.738
+  },
+  "post_kernel_s": {
+   "median": 1.641,
+   "min": 1.636,
+   "max": 1.647
+  },
+  "combined_s": {
+   "median": 4.37,
+   "min": 4.364,
+   "max": 4.375
+  },
+  "kernel_init_s": 1.301,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "5ab3d019-e522-4a97-be4a-ec6d5c160e78",
+   "4aafffdd-eebc-4398-a170-f1aa7dcad3be"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.717,
+    "post_kernel_s": 1.647,
+    "combined_s": 4.364
+   },
+   {
+    "pre_kernel_s": 2.738,
+    "post_kernel_s": 1.636,
+    "combined_s": 4.375
+   }
+  ]
+ },
+ "newrcs-usb-b": {
+  "boots": 4,
+  "pre_kernel_s": {
+   "median": 2.716,
+   "min": 2.703,
+   "max": 2.73
+  },
+  "post_kernel_s": {
+   "median": 1.68,
+   "min": 1.64,
+   "max": 1.7
+  },
+  "combined_s": {
+   "median": 4.388,
+   "min": 4.359,
+   "max": 4.43
+  },
+  "kernel_init_s": 1.341,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "92e086c2-dfcf-4fa8-9768-7ca67cf3650f",
+   "1d1671f1-7474-4eb3-b988-2e20ebf2f2a8",
+   "0eb480fe-ec05-4b87-a6f8-503f0a182bb1",
+   "3eff7d5e-ffaa-452b-beb2-5f81cd1f6491"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.73,
+    "post_kernel_s": 1.7,
+    "combined_s": 4.43
+   },
+   {
+    "pre_kernel_s": 2.712,
+    "post_kernel_s": 1.69,
+    "combined_s": 4.402
+   },
+   {
+    "pre_kernel_s": 2.703,
+    "post_kernel_s": 1.67,
+    "combined_s": 4.373
+   },
+   {
+    "pre_kernel_s": 2.719,
+    "post_kernel_s": 1.64,
+    "combined_s": 4.359
+   }
+  ]
+ },
+ "nqs-usb23off": {
+  "boots": 1,
+  "note": "read over Wi-Fi; USB device mode (adb) did not work in this boot",
+  "pre_kernel_s": 2.736,
+  "post_kernel_s": 1.647,
+  "combined_s": 4.383,
+  "kernel_init_s": 1.302,
+  "boot_ids": [
+   "bcea004a-f03a-4406-8455-d987f8870ddd"
+  ]
+ },
+ "prod-fast": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.729,
+   "min": 2.716,
+   "max": 3.105
+  },
+  "post_kernel_s": {
+   "median": 1.876,
+   "min": 1.834,
+   "max": 1.885
+  },
+  "combined_s": {
+   "median": 4.614,
+   "min": 4.55,
+   "max": 4.981
+  },
+  "kernel_init_s": 1.511,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "603f47fe-4111-4ff8-afea-a3da6d15c6aa",
+   "12b40bd5-0c3e-428b-98da-c49f8cf13ebf",
+   "70b01740-af67-434c-9b8b-4bd060702237"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.105,
+    "post_kernel_s": 1.876,
+    "combined_s": 4.981
+   },
+   {
+    "pre_kernel_s": 2.716,
+    "post_kernel_s": 1.834,
+    "combined_s": 4.55
+   },
+   {
+    "pre_kernel_s": 2.729,
+    "post_kernel_s": 1.885,
+    "combined_s": 4.614
+   }
+  ]
+ },
+ "fast-rcu": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.729,
+   "min": 2.722,
+   "max": 2.758
+  },
+  "post_kernel_s": {
+   "median": 1.708,
+   "min": 1.685,
+   "max": 1.775
+  },
+  "combined_s": {
+   "median": 4.437,
+   "min": 4.407,
+   "max": 4.533
+  },
+  "kernel_init_s": 1.351,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "21ba6ca7-d3a9-497a-91a1-7f7287de4c0a",
+   "0bb51758-cdf2-4037-9e6c-7f0cac8249f0",
+   "aa07280f-f57d-4c19-9ced-60c3da35ea58"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.758,
+    "post_kernel_s": 1.775,
+    "combined_s": 4.533
+   },
+   {
+    "pre_kernel_s": 2.729,
+    "post_kernel_s": 1.708,
+    "combined_s": 4.437
+   },
+   {
+    "pre_kernel_s": 2.722,
+    "post_kernel_s": 1.685,
+    "combined_s": 4.407
+   }
+  ]
+ },
+ "fast-rcu-tinylogo": {
+  "boots": 2,
+  "pre_kernel_s": {
+   "median": 2.87,
+   "min": 2.713,
+   "max": 3.027
+  },
+  "post_kernel_s": {
+   "median": 1.69,
+   "min": 1.674,
+   "max": 1.705
+  },
+  "combined_s": {
+   "median": 4.56,
+   "min": 4.388,
+   "max": 4.732
+  },
+  "kernel_init_s": 1.326,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "935ce45e-ce05-4dfb-bd53-2228076cb678",
+   "1d980d9e-1a94-4428-baa0-29b1f38a9e5f"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.713,
+    "post_kernel_s": 1.674,
+    "combined_s": 4.388
+   },
+   {
+    "pre_kernel_s": 3.027,
+    "post_kernel_s": 1.705,
+    "combined_s": 4.732
+   }
+  ]
+ },
+ "fast-rcu-1cpu": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.737,
+   "min": 2.736,
+   "max": 2.737
+  },
+  "post_kernel_s": {
+   "median": 1.905,
+   "min": 1.895,
+   "max": 1.918
+  },
+  "combined_s": {
+   "median": 4.641,
+   "min": 4.632,
+   "max": 4.655
+  },
+  "kernel_init_s": 1.553,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "f1ac2cc8-7347-42e7-a8ff-3924516d876d",
+   "1f2bceb6-d965-4e1c-8168-c158293200c1",
+   "be69f8bc-1b24-4512-87bb-d053a3380ae0"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.737,
+    "post_kernel_s": 1.918,
+    "combined_s": 4.655
+   },
+   {
+    "pre_kernel_s": 2.737,
+    "post_kernel_s": 1.895,
+    "combined_s": 4.632
+   },
+   {
+    "pre_kernel_s": 2.736,
+    "post_kernel_s": 1.905,
+    "combined_s": 4.641
+   }
+  ]
+ },
+ "fast-rcu-rcs2": {
+  "boots": 4,
+  "pre_kernel_s": {
+   "median": 2.756,
+   "min": 2.726,
+   "max": 2.801
+  },
+  "post_kernel_s": {
+   "median": 1.643,
+   "min": 1.624,
+   "max": 1.685
+  },
+  "combined_s": {
+   "median": 4.406,
+   "min": 4.36,
+   "max": 4.459
+  },
+  "kernel_init_s": 1.341,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "0f61692a-8a02-4654-984b-5eef810e7433",
+   "f7f6795a-953d-42a4-8fa9-159afddcf0ec",
+   "08eca5e4-6456-4a18-b1a3-edbb1ce0a25c",
+   "c64e55d4-ca53-4cfd-845a-13b254e4407d"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.801,
+    "post_kernel_s": 1.641,
+    "combined_s": 4.442
+   },
+   {
+    "pre_kernel_s": 2.737,
+    "post_kernel_s": 1.624,
+    "combined_s": 4.36
+   },
+   {
+    "pre_kernel_s": 2.726,
+    "post_kernel_s": 1.644,
+    "combined_s": 4.37
+   },
+   {
+    "pre_kernel_s": 2.774,
+    "post_kernel_s": 1.685,
+    "combined_s": 4.459
+   }
+  ]
+ },
+ "shipped": {
+  "boots": 4,
+  "pre_kernel_s": {
+   "median": 2.718,
+   "min": 2.708,
+   "max": 3.322
+  },
+  "post_kernel_s": {
+   "median": 1.704,
+   "min": 1.637,
+   "max": 1.861
+  },
+  "combined_s": {
+   "median": 4.412,
+   "min": 4.365,
+   "max": 5.183
+  },
+  "kernel_init_s": 1.364,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat",
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "1c1f02b2-9cb7-4435-8cb6-9eab624545ba",
+   "faab096e-8c3c-48eb-82ff-a2e91ffdb3ad",
+   "045499ec-3c2a-410a-b1c9-af0bbdfc439f",
+   "f6b9e23c-7ff8-45fb-ae7d-d22a74eb0483"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.322,
+    "post_kernel_s": 1.861,
+    "combined_s": 5.183
+   },
+   {
+    "pre_kernel_s": 2.708,
+    "post_kernel_s": 1.723,
+    "combined_s": 4.431
+   },
+   {
+    "pre_kernel_s": 2.708,
+    "post_kernel_s": 1.684,
+    "combined_s": 4.392
+   },
+   {
+    "pre_kernel_s": 2.727,
+    "post_kernel_s": 1.637,
+    "combined_s": 4.365
+   }
+  ],
+  "note": "rootfs v1.3.0-7-g65dd2b4 installed from baseos-rgsp-1.3.0.bosupd by the 1.3.0 updater; boot files written by baseos-boot-migrate on its first boot"
+ },
+ "back-to-1.3.0": {
+  "boots": 1,
+  "pre_kernel_s": {
+   "median": 3.737,
+   "min": 3.737,
+   "max": 3.737
+  },
+  "post_kernel_s": {
+   "median": 2.346,
+   "min": 2.346,
+   "max": 2.346
+  },
+  "combined_s": {
+   "median": 6.083,
+   "min": 6.083,
+   "max": 6.083
+  },
+  "kernel_init_s": 1.847,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "13d145e1-a03d-4ebe-913e-f3da3acb139c"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.737,
+    "post_kernel_s": 2.346,
+    "combined_s": 6.083
+   }
+  ]
+ },
+ "diag-initcalls": {
+  "boots": 1,
+  "pre_kernel_s": {
+   "median": 2.725,
+   "min": 2.725,
+   "max": 2.725
+  },
+  "post_kernel_s": {
+   "median": 1.935,
+   "min": 1.935,
+   "max": 1.935
+  },
+  "combined_s": {
+   "median": 4.66,
+   "min": 4.66,
+   "max": 4.66
+  },
+  "kernel_init_s": 1.582,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "bf71c06d-89a6-41ad-8375-f1106624a4b0"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.725,
+    "post_kernel_s": 1.935,
+    "combined_s": 4.66
+   }
+  ]
+ },
+ "diag-rcu": {
+  "boots": 1,
+  "pre_kernel_s": {
+   "median": 2.746,
+   "min": 2.746,
+   "max": 2.746
+  },
+  "post_kernel_s": {
+   "median": 1.684,
+   "min": 1.684,
+   "max": 1.684
+  },
+  "combined_s": {
+   "median": 4.431,
+   "min": 4.431,
+   "max": 4.431
+  },
+  "kernel_init_s": 1.342,
+  "frontend_card": [
+   "/dev/mmcblk1p1 exfat"
+  ],
+  "boot_ids": [
+   "c531a7ac-55c9-4c95-87ed-e4a1bd20bdf0"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.746,
+    "post_kernel_s": 1.684,
+    "combined_s": 4.431
+   }
+  ]
+ },
+ "shipped-tf1": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.761,
+   "min": 2.737,
+   "max": 3.031
+  },
+  "post_kernel_s": {
+   "median": 1.632,
+   "min": 1.608,
+   "max": 1.65
+  },
+  "combined_s": {
+   "median": 4.369,
+   "min": 4.368,
+   "max": 4.681
+  },
+  "kernel_init_s": 1.343,
+  "frontend_card": [
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat"
+  ],
+  "boot_ids": [
+   "d12c6455-57b6-4c40-ac85-bd92faad93a5",
+   "65a1cb67-3ca0-4ca9-85e0-67e47d6cf845",
+   "cadf5e3a-def0-4233-8aa4-76a9a3e03432"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.031,
+    "post_kernel_s": 1.65,
+    "combined_s": 4.681
+   },
+   {
+    "pre_kernel_s": 2.737,
+    "post_kernel_s": 1.632,
+    "combined_s": 4.369
+   },
+   {
+    "pre_kernel_s": 2.761,
+    "post_kernel_s": 1.608,
+    "combined_s": 4.368
+   }
+  ],
+  "note": "TF2 removed; NextUI from TF1; boot files and rootfs as shipped before the USB change"
+ },
+ "lateusb-tf1": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.77,
+   "min": 2.756,
+   "max": 3.167
+  },
+  "post_kernel_s": {
+   "median": 2.106,
+   "min": 2.084,
+   "max": 2.31
+  },
+  "combined_s": {
+   "median": 5.08,
+   "min": 4.841,
+   "max": 5.274
+  },
+  "kernel_init_s": 1.072,
+  "frontend_card": [
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat"
+  ],
+  "boot_ids": [
+   "2e233c88-6577-41da-827a-ac8cc17c048c",
+   "a357ad34-0582-4202-b1a4-1e260bf96c39",
+   "c8aba027-21b1-4a3d-8da6-05df3f2a0ccc"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 3.167,
+    "post_kernel_s": 2.106,
+    "combined_s": 5.274
+   },
+   {
+    "pre_kernel_s": 2.756,
+    "post_kernel_s": 2.084,
+    "combined_s": 4.841
+   },
+   {
+    "pre_kernel_s": 2.77,
+    "post_kernel_s": 2.31,
+    "combined_s": 5.08
+   }
+  ],
+  "note": "first module version crashed in its init function; the crash report was printed to the serial port and delayed the handoff"
+ },
+ "lateusb2-tf1": {
+  "boots": 3,
+  "pre_kernel_s": {
+   "median": 2.774,
+   "min": 2.756,
+   "max": 3.067
+  },
+  "post_kernel_s": {
+   "median": 1.336,
+   "min": 1.326,
+   "max": 1.408
+  },
+  "combined_s": {
+   "median": 4.165,
+   "min": 4.1,
+   "max": 4.404
+  },
+  "kernel_init_s": 1.072,
+  "frontend_card": [
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat",
+   "/dev/mmcblk0p7 vfat"
+  ],
+  "boot_ids": [
+   "56d59caf-a51c-4cf9-96f5-55cd068e7cbf",
+   "d27670af-2f92-4059-9192-a1b87f57c56e",
+   "93c06a48-fa1e-4a2f-97b9-fe35908ff59f"
+  ],
+  "runs": [
+   {
+    "pre_kernel_s": 2.774,
+    "post_kernel_s": 1.326,
+    "combined_s": 4.1
+   },
+   {
+    "pre_kernel_s": 2.756,
+    "post_kernel_s": 1.408,
+    "combined_s": 4.165
+   },
+   {
+    "pre_kernel_s": 3.067,
+    "post_kernel_s": 1.336,
+    "combined_s": 4.404
+   }
+  ],
+  "note": "fixed module; five USB host controllers held back in the device tree and started by h700_late_usb.ko"
+ }
+}

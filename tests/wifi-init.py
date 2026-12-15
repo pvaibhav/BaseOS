@@ -12,16 +12,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 rcs = (ROOT / 'overlay/etc/init.d/rcS').read_text()
-bt_start = rcs.index('# Stock loads the Bluetooth')
-bt_end = rcs.index('# GPU:', bt_start)
-start = rcs.index('# WiFi initialization')
+# The Bluetooth wake driver loads at the head of the same background block,
+# ahead of the WiFi driver.
+start = rcs.index('# Radio initialization')
 end = rcs.index('# machine-id', start)
-SCRIPT = rcs[bt_start:bt_end] + rcs[start:end] + '\necho ready > /run/frontend-handoff\n'
+assert rcs.index('# Stock loads the Bluetooth') > start and rcs.index('rtl_btlpm.ko') < rcs.index('8821cs.ko')
+SCRIPT = rcs[start:end] + '\necho ready > /run/frontend-handoff\n'
 
 
 class Radio:
     def __init__(self, power=None, stale=False, fail_first=False, slow_marker=False,
-                 uptime='2.40', wlan0=True):
+                 uptime='3.90', wlan0=True):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.process = None
@@ -167,6 +168,34 @@ try:
     assert r.process.wait(timeout=0.3) == 0
     r.wait(lambda: r.driver() == 'stale', timeout=2)
     print('PASS: failed removal has a bounded wait')
+finally:
+    r.close()
+
+# A fast boot reaches the radio block early. The first load still waits for the
+# point startup used to reach, so the radio's power-off interval is not cut
+# short, and the frontend handoff does not wait for it.
+r = Radio(power=0, stale=False, uptime='1.50')
+try:
+    r.run()
+    assert r.process.wait(timeout=0.5) == 0, 'Hold blocked frontend handoff'
+    r.wait(lambda: 'ip link set wlan0 up' in r.events(), timeout=5)
+    events = r.events()
+    assert [e.split()[0] for e in events] == ['btlpm', 'wifi-driver', 'rfkill', 'ip'], events
+    assert 3.80 <= uptime_of(events[1]) <= 4.15, events[1]
+    assert not r.marker()
+    print('PASS: an early start holds the first load until uptime %.2f s' % uptime_of(events[1]))
+finally:
+    r.close()
+
+# Targets without Wi-Fi (e.g. rg28xx, BASEOS_WIFI=0) skip radio loading.
+r = Radio(power=0, stale=False, wlan0=False)
+try:
+    r.write('test.sh', 'export BASEOS_WIFI=0 BASEOS_BLUETOOTH=0\n' + SCRIPT)
+    r.run()
+    assert r.process.wait(timeout=0.5) == 0
+    time.sleep(0.05)
+    assert not r.events()
+    print('PASS: disabled radio skips rtl_btlpm and 8821cs completely')
 finally:
     r.close()
 
