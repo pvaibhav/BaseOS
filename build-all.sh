@@ -46,7 +46,7 @@ if [ ! -x "$HERE/work/tools/busybox" ] \
   || [ ! -x "$HERE/work/tools/gptgrow" ] \
   || [ ! -x "$HERE/work/tools/gptslot" ] \
   || [ ! -x "$HERE/work/tools/sftp-server" ] \
-  || [ ! -x "$HERE/work/tools/adbd" ] \
+  || [ ! -x "$HERE/work/tools/ewdbd" ] \
   || [ ! -x "$HERE/work/tools/avahi-daemon" ] \
   || [ ! -x "$HERE/work/tools/boot-clock" ] \
   || [ ! -x "$HERE/work/tools/baseos-regs" ] \

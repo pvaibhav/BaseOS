@@ -76,18 +76,20 @@ run_gadget "$TMP/sys2"
 [ ! -d "$TMP/sys2/kernel/config/usb_gadget/g1" ] \
 	|| { echo "gadget composed with no UDC present" >&2; exit 1; }
 
-# --- Composite adb + mass storage -----------------------------------------
+# --- Mass storage disables adb (single-function gadget) -------------------
 # rcS supplies an already-unmounted block device in production. The fake-tree
-# test uses an ordinary file and verifies that both functions share one config.
+# test uses an ordinary file and verifies that storage mode composes only
+# mass_storage.usb0 (no composite ffs.adb) even when adb is not opted out.
 build_tree "$TMP/sys4"
 : > "$TMP/card.img"
 run_storage_gadget "$TMP/sys4" "$TMP/card.img"
 G4="$TMP/sys4/kernel/config/usb_gadget/g1"
-[ -L "$G4/configs/c.1/ffs.adb" ]
+[ ! -e "$G4/functions/ffs.adb" ]
+[ ! -e "$G4/configs/c.1/ffs.adb" ]
 [ -L "$G4/configs/c.1/mass_storage.usb0" ]
 [ "$(cat "$G4/functions/mass_storage.usb0/lun.0/file")" = "$TMP/card.img" ]
 [ "$(cat "$G4/functions/mass_storage.usb0/lun.0/removable")" = 1 ]
-[ "$(cat "$G4/configs/c.1/strings/0x409/configuration")" = "adb + usb storage" ]
+[ "$(cat "$G4/configs/c.1/strings/0x409/configuration")" = "usb storage" ]
 [ "$(cat "$G4/UDC")" = "5100000.udc-controller" ]
 
 # /data/no-adb disables only adb, not an explicitly selected storage mode.

@@ -10,7 +10,7 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 `build-rootfs.sh` combines:
 
 - Static BusyBox and tools that `build-tools.sh` builds: Dropbear, SFTP server,
-  curl with CA certificates, adb, Avahi, `fbsplash`, `gptgrow`, `gptslot`,
+  curl with CA certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
   `axp-off` and `charger-wait`.
 - Vendor userspace that `manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
   ALSA, wireless services, Bluetooth/BlueALSA/D-Bus, timezone data and modules.

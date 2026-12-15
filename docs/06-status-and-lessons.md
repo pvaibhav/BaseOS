@@ -13,7 +13,7 @@ QEMU smoke test does not prove hardware support on every target.
 | Suspend-to-RAM | RG40XX V | Long-duration standby current |
 | Wi-Fi | RG40XX V association; RG34XX SP network access | Per-target startup and reconnect checks |
 | SSH/SFTP | RG40XX V | Per-target validation |
-| USB adb | RG40XX V cable-connected boot; shell and file transfer | Per-target validation |
+| USB adb (`ewdbd`) | Earlier `adbd` validated on RG40XX V; `ewdbd` built and config-tested across all 11 profiles | On-device validation of `ewdbd` (shell, sync, forward/reverse, bundled tools) and single-function USB mass storage across targets |
 | USB mass storage | RG40XX V TF1 data partition | Whole TF2 with real cards |
 | HDMI | RG40XX V hotplug in both directions | Per-target validation |
 | Bluetooth audio | Daemon startup | Pairing and playback |

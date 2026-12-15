@@ -13,9 +13,7 @@ done
 dropbear -r /data/dropbear/dropbear_rsa_host_key \
          -r /data/dropbear/dropbear_ed25519_host_key -B 2>/dev/null
 
-# adb-over-USB gadget. `setup` composes the gadget, starts adbd, does the first
-# bind, and starts one blocking uevent listener that re-binds on later replugs
-# (the sunxi OTG manager clears the UDC binding on every disconnect). Safe no-op
-# when the kernel/hardware USB bits are absent; backgrounded so dropbear keygen
-# and the gadget bring-up don't serialise.
+# adb-over-USB gadget. `setup` composes the gadget, starts ewdbd, and does one
+# bounded initial bind. Safe no-op when the kernel/hardware USB bits are absent;
+# backgrounded so dropbear keygen and the gadget bring-up don't serialise.
 [ -x /usr/sbin/usb-gadget-adb ] && /usr/sbin/usb-gadget-adb setup &

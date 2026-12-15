@@ -86,7 +86,8 @@ chk "keymon running"                   "pidof keymon.elf"
 
 echo "=== dev services ==="
 chk "sftp-server present + executable"  "test -x /usr/libexec/sftp-server"
-chk "adbd running"                      "pidof adbd"
+chk "ewdbd running"                     "pidof ewdbd"
+chk "ewdbd config matches target"       "test \"\$(ewdbd getprop ro.product.device)\" = \"\$BASEOS_EXPECTED_TARGET\""
 # The boot files hold back five USB host controllers and h700_late_usb.ko starts
 # them. Together with EHCI 2 that makes six root hubs, as on the vendor boot.
 chk "USB host module loaded (h700_late_usb)" "grep -q h700_late_usb /proc/modules"
@@ -102,8 +103,9 @@ chk "adb has no TCP 5555 listener"       "! netstat -lnt 2>/dev/null | grep -q '
 # force usbc0/otg_role — writing it wedges the writer in D-state on this vendor
 # kernel, and its siblings usb_device/usb_host/usb_null are read-triggers that
 # switch the role on cat. So the check is "gadget bound", not "role == device".
-chk "adb gadget bound (g1/UDC)"         "test -s /sys/kernel/config/usb_gadget/g1/UDC"
+chk "adb gadget bound (g1/UDC)"         "IFS= read -r udc < /sys/kernel/config/usb_gadget/g1/UDC && test -n \"\$udc\""
 chk "functionfs mounted"                "grep -q functionfs /proc/mounts"
+chk "functionfs endpoints ready (ep1)"  "test -e /dev/usb-ffs/adb/ep1"
 
 echo "=== resources ==="
 echo "  processes: $(ps | wc -l)"

@@ -23,7 +23,7 @@ faster; v1.6.0-pre brings RG SP power-on to Slot's first frame down to 5.45 s.
 - A small system with minimal background activity.
 - Automatic expansion to use the full SD card on first boot.
 - Updates by copying one file to your card. Games, saves and settings stay put.
-- SSH/SFTP over Wi-Fi and adb over USB, enabled by default.
+- SSH/SFTP over Wi-Fi and adb over USB (via [ewdb](https://github.com/BrandonKowalski/ewdb)), enabled by default.
 - USB storage mode to access your card from a computer.
 - Optional startup sound: put `startup_sound.wav` at the root of TF1's BASEOS
   partition. Use a short WAV clip; other formats are not supported.

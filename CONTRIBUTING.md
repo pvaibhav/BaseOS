@@ -56,9 +56,8 @@ Both scripts accept a list of targets. To work on one model:
 
 `build-all.sh` builds the root filesystem, runs a QEMU smoke test of it, builds
 the card image and the update file, and packages them. It rebuilds the shared
-tools when a required binary is missing, or when a C or header file in `src/`
-or `tools/` or an adb patch changes. It does not notice changes to build recipes
-or pinned dependencies, so run `./build-tools.sh` yourself after those.
+tools when a required binary is missing, or when `build-tools.sh` or a C or header
+file in `src/` or `tools/` changes.
 
 Each step also runs on its own:
 
