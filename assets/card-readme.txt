@@ -68,7 +68,7 @@ adb is available automatically over a data-capable USB-C cable.
 To start writable USB-storage mode, hold MENU while powering on and keep it
 held until the USB-storage message appears. With a second card inserted, Base
 OS exports that complete card; otherwise it exports this card's data volume.
-adb remains available at the same time.
+adb is disabled while USB-storage mode is active.
 
 Safely eject the disk on the computer, then restart without MENU to return to
 normal. Never restart or unplug the cable while the computer is writing.

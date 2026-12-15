@@ -15,7 +15,7 @@
 #   work/tools/axp-off        (cut power at the PMIC; rcK's last step)
 #   work/tools/sftp-server    (OpenSSH sftp subsystem child for dropbear)
 #   work/tools/e2fsck         (root filesystem repair, run only when flagged)
-#   work/tools/adbd           (Android adb daemon, USB-only, static)
+#   work/tools/ewdbd          (e-waste debug bridge adb daemon, USB-only, static)
 #   work/tools/avahi-daemon   (mDNS responder for <hostname>.local, static)
 # Must use --platform linux/arm64 so the produced binaries are aarch64 for the
 # handheld (native on Apple Silicon; QEMU on Intel hosts).
@@ -26,8 +26,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/tools/docker-platform.sh"
 TOOLS="$HERE/work/tools"
 mkdir -p "$TOOLS"
-# Do not let an obsolete reconnect helper linger in a reused tools directory.
-rm -f "$TOOLS/usb-gadget-watch"
+# Do not let obsolete helpers or binaries linger in a reused tools directory.
+rm -f "$TOOLS/usb-gadget-watch" "$TOOLS/adbd"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q busybox-static
@@ -149,40 +149,25 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   chmod 755 /out/sftp-server
 '
 
-# adbd: Android adb daemon (android-tools 4.2.2+git20130218). Built static for
-# musl, out-of-tree via the Debian adbd makefile, exactly as Buildroot drives it
-# in package/android-tools/android-tools.mk: unpack the Debian packaging into the
-# source tree, apply the Debian quilt series, then apply the Buildroot patch
-# series plus the BaseOS-local patches (see src/adbd-patches). The result serves
-# adb over USB FunctionFS only (no network listener) and stays root.
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/src/adbd-patches":/patches:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers pkgconf ca-certificates tar xz patch \
-    openssl-dev openssl-libs-static zlib-dev zlib-static bsd-compat-headers
-  AT_VER=4.2.2+git20130218
-  SITE=https://launchpad.net/ubuntu/+archive/primary/+files
-  ORIG_SHA256=9bfba987e1351b12aa983787b9ae4424ab752e9e646d8e93771538dc1e5d932f
-  DEB_SHA256=73c3078de3e44d8a3cadf7a360863c63155d9d558c2f0933cf38ad901a3f5998
+# ewdbd: e-waste debug bridge (BrandonKowalski/ewdb). Drop-in replacement for
+# adbd speaking current adb protocol (shell v2, exec, sync, forward/reverse)
+# over USB FunctionFS only (no network listener), plus bundled tools (getprop,
+# logcat, input, screencap, bugreportz). Pure Go, static, zero libc dependency;
+# built from a pinned commit archive using its vendored modules (GOPROXY=off).
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+  -v "$TOOLS":/out golang:1.26-alpine sh -euc '
+  EWDB_COMMIT=d093294b176ad017a7ba5c80c083cffb27cb39b9
+  EWDB_SHA256=b1e07f213af638f3b87eceae20958e3f4f005d8c4233b9d9a58afafce3489966
   cd /tmp
-  wget -q "$SITE/android-tools_$AT_VER.orig.tar.xz"
-  wget -q "$SITE/android-tools_$AT_VER-3ubuntu41.debian.tar.gz"
-  echo "$ORIG_SHA256  android-tools_$AT_VER.orig.tar.xz" | sha256sum -c -
-  echo "$DEB_SHA256  android-tools_$AT_VER-3ubuntu41.debian.tar.gz" | sha256sum -c -
-  tar xf "android-tools_$AT_VER.orig.tar.xz"
-  cd android-tools
-  tar xf "/tmp/android-tools_$AT_VER-3ubuntu41.debian.tar.gz"
-  while read -r p; do [ -z "$p" ] && continue
-    patch -g0 -p1 -E -i "debian/patches/$p" >/dev/null
-  done < debian/patches/series
-  for p in /patches/0*.patch; do patch -g0 -p1 -E -i "$p" >/dev/null; done
-  # musl carries crypt() in libc, so drop the -lcrypt the makefile assumes; link
-  # libcrypto statically. Build noise (upstream -Wall warnings) is suppressed.
-  mkdir -p build-adbd
-  make SRCDIR="$PWD" -C build-adbd -f "$PWD/debian/makefiles/adbd.mk" \
-    CC=gcc LDFLAGS=-static LIBS="-lc -lpthread -lz -lcrypto" >/dev/null 2>&1
-  strip build-adbd/adbd
-  cp build-adbd/adbd /out/adbd
-  chmod 755 /out/adbd
+  wget -q -O "ewdb-$EWDB_COMMIT.tar.gz" \
+    "https://github.com/BrandonKowalski/ewdb/archive/$EWDB_COMMIT.tar.gz"
+  echo "$EWDB_SHA256  ewdb-$EWDB_COMMIT.tar.gz" | sha256sum -c -
+  tar xf "ewdb-$EWDB_COMMIT.tar.gz"
+  cd "ewdb-$EWDB_COMMIT"
+  GOPROXY=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+    go build -mod=vendor -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
+      -o /out/ewdbd ./cmd/ewdbd
+  chmod 755 /out/ewdbd
 '
 
 # avahi-daemon: fully static (musl), without D-Bus. Runtime configuration limits
@@ -237,7 +222,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 
 file "$TOOLS/busybox" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
   "$TOOLS/fbsplash" "$TOOLS/gptgrow" "$TOOLS/gptslot" "$TOOLS/sftp-server" \
-  "$TOOLS/adbd" "$TOOLS/axp-off" "$TOOLS/avahi-daemon" 2>/dev/null || true
+  "$TOOLS/ewdbd" "$TOOLS/axp-off" "$TOOLS/avahi-daemon" 2>/dev/null || true
 [ -x "$TOOLS/gptslot" ] || { echo "gptslot build did not produce an executable" >&2; exit 1; }
 [ -x "$TOOLS/charger-wait" ] || { echo "charger-wait build did not produce an executable" >&2; exit 1; }
 [ -x "$TOOLS/axp-off" ] || { echo "axp-off build did not produce an executable" >&2; exit 1; }
@@ -252,9 +237,11 @@ file "$TOOLS/curl" | grep -q "statically linked" \
 [ -x "$TOOLS/sftp-server" ] || { echo "sftp-server build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/sftp-server" | grep -q "statically linked" \
   || { echo "sftp-server build is not static" >&2; exit 1; }
-[ -x "$TOOLS/adbd" ] || { echo "adbd build did not produce an executable" >&2; exit 1; }
-file "$TOOLS/adbd" | grep -q "statically linked" \
-  || { echo "adbd build is not static" >&2; exit 1; }
+[ -x "$TOOLS/ewdbd" ] || { echo "ewdbd build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/ewdbd" | grep -q "statically linked" \
+  || { echo "ewdbd build is not static" >&2; exit 1; }
+file "$TOOLS/ewdbd" | grep -qi "aarch64" \
+  || { echo "ewdbd build is not aarch64" >&2; exit 1; }
 [ -x "$TOOLS/avahi-daemon" ] || { echo "avahi-daemon build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/avahi-daemon" | grep -q "statically linked" \
   || { echo "avahi-daemon build is not static" >&2; exit 1; }
