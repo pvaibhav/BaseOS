@@ -91,6 +91,7 @@ chk "baseos-udevd running"               "pidof baseos-udevd"
 chk "udev input DB populated"            "ls /run/udev/data/c13:* >/dev/null 2>&1"
 chk "/dev/fd symlink present"            "test -L /dev/fd"
 chk "libc.so.6 executable"               "test -x /lib/aarch64-linux-gnu/libc.so.6"
+chk "Weston/lib32 Mali/GLES aliases"     "test -e /usr/lib/libmali.so.1 && test -e /usr/lib32/libEGL.so && test -e /usr/lib32/libGLESv2.so && test -e /usr/lib32/libmali.so"
 if [ -f /lib/modules/snd-usb-audio.ko ]; then
 	chk "USB audio module loaded (snd_usb_audio)" "grep -q '^snd_usb_audio ' /proc/modules"
 fi

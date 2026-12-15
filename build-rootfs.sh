@@ -119,6 +119,14 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   # dev-name GLES symlinks (launch.sh probes libEGL.so before libEGL.so.1)
   ln -sf libEGL.so.1 "$R/usr/lib/libEGL.so"
   ln -sf libGLESv2.so.2 "$R/usr/lib/libGLESv2.so"
+  # Stock soname alias used by the PortMaster Weston runtime.
+  ln -sf libmali.so.0 "$R/usr/lib/libmali.so.1"
+  # 32-bit SDL2 opens libEGL.so, libGLESv2.so and libmali.so by dev name.
+  if [ -d "$R/usr/lib32" ]; then
+    ln -sf libEGL.so.1 "$R/usr/lib32/libEGL.so"
+    ln -sf libGLESv2.so.2 "$R/usr/lib32/libGLESv2.so"
+    ln -sf libmali.so.0 "$R/usr/lib32/libmali.so"
+  fi
   # Vulkan: loader, PanVK driver and its ICD file (build-vulkan.sh)
   cp -a /vulkan/. "$R/"
 
