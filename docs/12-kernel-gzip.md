@@ -1,254 +1,258 @@
-# 12. Boot files and the one-update migration
+# 12. Fast boot, stock fallback and migrations
 
-BaseOS runs the vendor's boot0, U-Boot and kernel code unchanged and alters
-only their inputs. Every supported H700 image ships the same seven changes.
-The build derives them for each target from pinned vendor firmware.
-`manifest/kernel-gzip.json` pins each target's original boot0, boot package,
-U-Boot and boot partition by SHA-256. The builder refuses firmware it does not
-recognise. A new vendor build needs a new audit and a new profile.
+BaseOS keeps Anbernic's Linux kernel unchanged, while dramatically shortening
+the time before Linux starts. Release images ship two boot paths side by side
+on the SD card: a **fast native boot loader** for everyday starts, and
+Anbernic's **stock bootloader** (trimmed for faster fallback) right beside it
+in case anything goes wrong.
 
-## What changes
+## How fast startup works
+
+BaseOS started in v1.3.0 and v1.4.0 by keeping Anbernic's bootloader (`boot0`
+and U-Boot) and slimming down its inputs. That cut startup time, but stock
+`boot0` and U-Boot still spent several seconds before Linux even began. From
+v1.5 onward, release images replace the everyday startup path with a fast
+native loader while keeping the stock path intact as an automatic safety net.
+
+A release image places four small pieces into the reserved boot space on the
+card:
+
+- **Boot capsule** (`capsule.bin`, 128 KiB at sector 16): the first thing the
+  H700 chip's BootROM loads from the SD card. It wraps our fast first-stage
+  loader together with an unmodified copy of stock `boot0`. On normal starts it
+  runs the fast loader; if fallback is requested, it jumps straight to the
+  embedded stock `boot0`. A second stock `boot0` stays untouched at the
+  BootROM's backup slot (sector 512).
+- **Native SPL** (inside the capsule): U-Boot's Secondary Program Loader
+  (built from mainline U-Boot v2026.10). It runs inside on-chip SRAM,
+  initializes memory automatically across the DDR3, LPDDR3, and LPDDR4 chips
+  used in H700 handhelds, loads the next stage from the card, and hands off to
+  the vendor secure monitor. (On the `stable` 1.5.5 line, it also runs per-unit
+  DRAM timing training and caches the result per chip Silicon ID in sector 16.)
+- **Native loader and LZ4 kernel** (`firmware.bin` at `boot` partition + 40 MiB
+  and `image.bin` at `boot` + 48 MiB): a small RAM-only AArch32 loader that
+  starts bringing up the screen while unpacking an LZ4-compressed copy of the
+  vendor kernel, prepares the Linux device tree, and starts Linux. Because it
+  lives at +40 MiB and +48 MiB inside the 64 MiB `boot` partition, it sits
+  completely clear of the stock fallback boot image at offset 0.
+- **Recovery U-Boot package** (`recovery-toc.bin` at sector 32800): the stock
+  U-Boot package with one small patch that disables U-Boot's normal OTA hook
+  from rewriting sector 16, so a stock fallback boot does not overwrite the
+  boot capsule.
+
+Every native loader build has a **native generation** — a 32-byte SHA-256 hash
+baked into both the loader and `/etc/baseos/native-generation` inside the
+matching root filesystem. When the fast loader starts Linux, it passes that
+generation in the device tree at `/chosen/baseos,native-boot`.
+
+### Health checks and automatic fallback
+
+Two scratch registers in the chip's real-time clock (RTC GP14 and GP15) act as
+the **stock latch** — a flag that survives a reset:
+
+1. When the boot capsule starts a fast boot, it sets the stock latch and arms
+   the hardware watchdog.
+2. Once Linux starts, `rcS` runs `native-health --accept` (or
+   `native-health --accept-charger` on charger-only boots). It checks that the
+   running loader's generation matches `/etc/baseos/native-generation`, that
+   the dynamic loader (`/lib/ld-linux-aarch64.so.1`), display engine, and input
+   devices (`/dev/input/event*`) are ready, and — on normal boots — that the
+   GPU (`/dev/mali0`) is available. Once those pass, it clears the stock latch
+   and disarms the watchdog.
+3. If the fast loader hangs or crashes before Linux reaches `rcS`, the hardware
+   watchdog resets the handheld without leaving an `rcS` log. On normal boots
+   that reach `rcS`, if `native-health` rejects the boot — for instance because
+   a system update just installed a newer root filesystem whose generation
+   differs from the older fast loader still on the card — `rcS` logs the reason
+   to `/data` and waits for the watchdog to reset the handheld. (On charger-only
+   boots, `native-health --accept-charger` runs before `/data` is mounted, so a
+   rejection there also waits for the watchdog without writing to `/data`.)
+4. Because the stock latch is still set after that reset, the boot capsule
+   immediately jumps to the embedded stock `boot0`, which boots through the
+   recovery U-Boot package and the stock fallback boot image.
+
+On a normal boot after a system update that changed the fast loader, that one
+automatic stock fallback is expected: it lets `baseos-boot-migrate` install the
+new fast loader generation safely before handing off to your frontend. If a
+fast loader fails on its own (not because of a generation upgrade), BaseOS
+records the failure and leaves the handheld on the stock fallback loader for
+that release rather than looping forever.
+
+### Per-unit sleep/wake memory sync
+
+During normal startup (and right after installing the fast loader), BaseOS runs
+`native-health --sync-wake-dram` to copy the running handheld's memory timings
+into sector 16's header. When the handheld wakes from deep sleep, the boot
+capsule hands those timings to the embedded stock resume code. If the header
+already matches, this check finishes in a single sector read; moving an SD card
+to a different handheld updates the header automatically on its next boot.
+
+## The stock fallback boot files
+
+Even on the stock fallback path, BaseOS trims several slow steps from the
+vendor boot files without changing the unpacked Linux kernel. `manifest/kernel-gzip.json`
+pins each model's original `boot0`, U-Boot package, and `boot` partition by
+SHA-256, and `tools/kernel_gzip.py` derives the exact modified files from those
+pinned inputs:
 
 | Where | Change | Effect |
 | --- | --- | --- |
 | U-Boot, inside the boot package | One Thumb instruction selects gzip for Android images. | U-Boot can unpack a gzip kernel. |
-| Boot image, kernel | The kernel is stored as gzip level 9 with a fixed timestamp. | The kernel takes 7 MiB on the card instead of 17 MiB, so U-Boot reads less. The unpacked kernel is byte-identical. |
-| Boot image, ramdisk | A 512-byte empty archive replaces the vendor initramfs. | The kernel mounts the root partition itself. `rcS` does what the initramfs did. |
-| Boot image, header command line | The field holds `loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1`. | U-Boot appends the field to the kernel arguments. The kernel prints only panics to the serial port. RCU grace periods take microseconds while the kernel starts and return to normal afterwards. |
-| Boot package, device tree | `debug_mode` in `/soc/platform` changes from 3 to 0. | U-Boot prints nothing to the serial port. |
-| boot0 header | The `debug_mode` byte changes from 3 to 0. | boot0 prints nothing to the serial port. |
-| Boot package, device tree | The status of five USB host controllers changes from `okay` to `late`. | The kernel does not start them before init. A module starts them during startup. |
+| Boot image, kernel | The kernel is stored as gzip level 9 with a fixed timestamp. | The kernel shrinks from ~17 MiB to ~7 MiB on the card, so stock U-Boot reads far less. The unpacked kernel is byte-identical. |
+| Boot image, ramdisk | A 512-byte empty archive replaces the vendor initramfs. | The kernel mounts the root partition directly, and `rcS` handles the checks. |
+| Boot image, header command line | Appends `loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1`. | Only kernel panics print to serial during startup, and RCU grace periods speed up during boot before returning to normal. |
+| Boot package device tree & `boot0` | `debug_mode` changes from 3 to 0. | Silences slow serial-port logging during `boot0` and U-Boot. |
+| Boot package device tree | Marks five USB host controllers as `late` instead of `okay`. | The kernel skips probing them before init; `h700_late_usb.ko` starts them in the background during `rcS`. |
 
-The rest of U-Boot, the monitor, the hardware description in the device trees,
-the environment partition and the kernel stay as the vendor shipped them. The
-serial port works as before once the system is up, and `dmesg` still holds
+The serial console still works normally once Linux is up, and `dmesg` keeps
 every kernel message.
 
-### What the initramfs did
+### What the vendor initramfs did (and why `/` is now read-only)
 
-The vendor initramfs ran `e2fsck -y` on the root partition, mounted it with
-`rw,noatime,nodiratime,noauto_da_alloc,barrier=0,data=ordered` and switched to
-it. Without the initramfs the kernel replays the journal and mounts the partition
-read-only. `rcS` runs the bundled static `e2fsck -y` only when
+Anbernic's vendor initramfs ran `e2fsck -y` on the root partition and mounted
+it read-write with `noatime,nodiratime,noauto_da_alloc,barrier=0,data=ordered`.
+Without the initramfs, the kernel replays the journal and mounts `/` read-only.
+`rcS` runs the bundled static `e2fsck -y` only when
 `/sys/fs/ext4/mmcblk0p5/errors_count` is non-zero, logs the exit status, and
-leaves `/` read-only. Writable runtime state lives on tmpfs and `/data`.
+keeps `/` mounted read-only (writable runtime files live on tmpfs and `/data`).
 
-A card that still boots through the initramfs hands `rcS` a writable root, and
-`rcS` leaves it alone. One rootfs therefore works with all three boot states
-described below.
+Cards that still boot through the vendor initramfs hand `rcS` a writable root,
+and `rcS` leaves it alone, so one root filesystem works cleanly across old and
+new boot states.
 
-### The USB host controllers
+### Why some USB and Wi-Fi controllers start later
 
-The vendor kernel starts each USB host controller in turn before it runs init.
-An EHCI controller takes about 30 ms and an OHCI controller about 70 ms, and
-the six of them together take 0.3 s. The boot files mark EHCI 1, OHCI 1,
-OHCI 2, EHCI 3 and OHCI 3 with the status `late`. The kernel treats any status
-other than `okay` as unavailable and skips those five.
-
-`rcS` loads `h700_late_usb.ko` in the background right after the GPU module.
-The module looks for host controller nodes whose status is exactly `late`,
-gives each one the status `okay` and creates its platform device under the
-same parent as before. The built-in vendor drivers then start the controller
-as they would have during kernel start-up, and its sysfs path is unchanged. On
-the RG SP all six controllers are running 0.4 s after init starts.
-
-EHCI 2 keeps the status `okay`. With every controller of ports 2 and 3 off,
-the OTG port did not enumerate as a USB device and adb over USB stopped
-working. With EHCI 2 left on, it worked.
-
-Two things differ from the vendor boot. First, USB bus numbers change, because
-EHCI 2 now registers first and becomes `usb1`. Each port's EHCI controller still
-registers before its OHCI controller. Second, a rootfs without the module leaves
-the five controllers off. That matters only in the case described under
-[migration](#migration-of-existing-cards).
-
-The module calls only exported kernel functions. The build compiles it for
-each target's kernel and checks every imported symbol version against that
-kernel, as it does for the speaker module.
-
-In the native loader (`v1.6.0-pre`), the Linux DTB inside `image.bin` also sets
-`sdmmc@04021000` (`sdc1`, the Wi-Fi SDIO host) to `late` and appends
-`initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop`.
-`h700_late_sdc1.ko` starts `sdc1` in the background on Wi-Fi models right before
-`8821cs.ko` loads; non-Wi-Fi targets never load it. Stock recovery files stay
+The vendor kernel probes each of its six USB host controllers sequentially
+before starting `init`, spending about 0.3 s doing so. Marking EHCI 1, OHCI 1,
+OHCI 2, EHCI 3, and OHCI 3 with status `late` causes the kernel to skip them
+during early boot. `rcS` then loads `h700_late_usb.ko` in the background after
+native boot acceptance; the module flips those nodes back to `okay` and creates
+their platform devices under the same parent, so their sysfs paths stay
 unchanged.
+
+EHCI 2 intentionally stays `okay`: with every port 2/3 controller off at boot,
+the OTG port failed to enumerate as a USB device and adb stopped working.
+Leaving EHCI 2 enabled keeps USB device mode working reliably. (One minor side
+effect is that USB bus numbers shift because EHCI 2 registers first as `usb1`.)
+
+In 1.6.x release images, the Linux device tree inside the native loader's
+`image.bin` also sets `sdmmc@04021000` (`sdc1`, the Wi-Fi SDIO host) to `late`
+and adds `initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop`
+to the kernel command line. On Wi-Fi models, `h700_late_sdc1.ko` starts `sdc1`
+in the background right before `8821cs.ko` loads; non-Wi-Fi models never load
+it. The stock fallback boot files stay unchanged.
 
 ### A side effect on `/dev/input`
 
-The kernel clock counts from zero until the RTC driver sets it, and the input
-devices register before that. With the vendor boot files the last of them
-registered in the second second, so `/dev/input` had a modification time of 1.
-With the new files it registers around the one-second mark, and in about a
-third of boots the time is 0. Without udev, SDL's gamepad detection starts from
-0 and scans the directory only when its time differs. On those boots a program
-using it found no gamepad.
+The kernel clock starts at zero until the RTC driver sets it, and input devices
+register before that happens. With the slower vendor boot files, the last input
+device registered after the 1-second mark, giving `/dev/input` a modification
+time of 1. With faster boot files, it often finishes before 1 second, leaving
+the modification time at 0. Without udev, SDL's gamepad scanner initializes its
+cached timestamp to 0 and skips scanning `/dev/input` when the directory's
+timestamp is also 0 — causing games and frontends to see no gamepad.
 
-`rcS` sets the time to 1 right after it mounts `/dev`, whichever boot files
-are installed. [The experiment notes](../experiments/h700-boot-speed/README.md#the-gamepad-that-sdl-could-not-find)
-have the measurements.
+To avoid that bug regardless of boot speed, `rcS` sets `/dev/input`'s
+modification time to 1 right after mounting `/dev`. See the
+[experiment notes](../experiments/h700-boot-speed/README.md#the-gamepad-that-sdl-could-not-find).
 
 ## Build contract
 
-`tools/kernel_gzip.py` derives three pieces from the prepared inputs. For each
-piece it checks that only the intended bytes changed.
-
-- In the boot package it changes the selector instruction, the U-Boot and
-  package checksums, and 24 device-tree bytes: the `debug_mode` value and the
-  five status values.
-- In the boot image it changes the header sizes, the command line and the
-  image ID, and it replaces the kernel and the ramdisk. It keeps the load
-  addresses and the appended device tree.
-- In boot0 it changes the debug byte and the checksum of the copy at 8 KiB.
-  boot0 keeps a second copy at 256 KiB and rewrites the first sector of both
-  copies on every boot, so the second copy takes the new setting at the first
-  start. Testing on the RG SP confirmed this.
-
-The tool also derives the gzip-only pair that release 1.3.0 shipped. The
-migration needs those hashes to recognise cards that carry that pair.
-
-`build-image.sh` installs and verifies all three pieces in fresh images.
-`build-rootfs.sh` puts the boot package, the boot image and a manifest in
-`/usr/share/baseos/boot-gzip/`, adding about 8 MiB to the rootfs. An ordinary
-`baseos-update/1` archive can then deliver the migration to existing cards.
+- `tools/kernel_gzip.py` derives the stock fallback boot files (`boot-package.bin`,
+  `boot.img`, and the quiet `boot0` header change) from each model's prepared
+  inputs, verifying that only the intended bytes changed. It also derives the
+  older v1.3.0 gzip-only hashes so existing cards can be recognized during
+  migration. `build-rootfs.sh` copies these files into `/usr/share/baseos/boot-gzip/`.
+- `experiments/h700-boot-speed/native/build-release.py` (called by `build-all.sh`)
+  compiles the fast native loader (`capsule.bin`, `firmware.bin`, `image.bin`,
+  `recovery-toc.bin`, `generation.bin`, and `manifest`) for each model from its
+  prepared inputs, with no device access required.
+- `build-image.sh <target> --native-release <dir>` writes both the stock
+  fallback files and the native loader files onto fresh card images, and copies
+  the native files into `/usr/share/baseos/native/` (plus
+  `/etc/baseos/native-generation`) inside the root filesystem so `.bosupd`
+  updates deliver them too.
 
 ## Migration of existing cards
 
-Copy the target's normal `.bosupd` onto the frontend card and restart. The
-updater installs the rootfs and restarts. The new system shows an
-optimising-startup message on its first boot, replaces the boot files,
-confirms the update and starts the frontend. The kernel is identical in every
-boot state, so the device does not restart again. The next ordinary boot uses
-the new files.
+Updating an existing card uses a normal `.bosupd` file. Once the updater writes
+the new root filesystem slot and restarts, `frontend-session` runs
+`baseos-boot-migrate` before confirming the update trial. It runs up to two
+one-time steps, skipping whichever is already done (on every ordinary boot of a
+native release, `frontend-session` checks only the two completion markers
+`/data/boot-pair-v2/complete` and `/data/boot-native-v1/done-<generation>`):
 
-`baseos-boot-migrate` identifies the installed boot package and boot image by
-hash. It knows three states and refuses any other.
+### Step 1: stock boot-pair migration (`pair`)
 
-| Installed | Meaning | What the migration does |
+Brings cards from stock firmware or BaseOS v1.3.0 up to the v1.4.0 stock
+fallback boot files (`OPTIMISING STARTUP: KEEP POWER ON`). It identifies the
+installed U-Boot package and boot image by hash:
+
+| Installed state | Meaning | What the migration does |
 | --- | --- | --- |
-| original | The vendor files, with an uncompressed kernel. | It writes both files and then verifies them. The card cannot boot between the two writes. |
-| gzip | The pair that release 1.3.0 installed. | It writes and verifies the boot image, then writes and verifies the boot package. The card can boot after every step. |
-| fast | The current files. | It writes nothing. |
+| `original` | Vendor files with an uncompressed kernel | Writes and verifies both files (the card cannot boot between the two writes). |
+| `gzip` | The v1.3.0 gzip-only pair | Writes and verifies the boot image, then the boot package (bootable after each step). |
+| `fast` | The v1.4.0 fallback pair | Already done; writes nothing. |
 
-The migration hashes exactly the bytes that the image header describes, and
-ignores and preserves whatever follows the image in the partition. An
-interrupted earlier run can leave a gzip file beside a fast file. The
-migration recognises that mixture and completes it.
+Before writing, this step checks target identity, partition geometry, and
+writable `/data`, ensures a durable backup exists on `/data` (reusing an intact
+original backup in `/data/boot-gzip-v1/` if present, otherwise saving the
+installed files in `/data/boot-pair-v2/`), and requires **external power or at
+least 50% battery**. If battery is low and unplugged, it leaves no marker and
+tries again on a later boot (which also defers Step 2 until Step 1 completes).
+Finally it clears `boot0`'s serial debug byte (updating its checksum) if
+`boot0` passes verification. It writes its completion marker to
+`/data/boot-pair-v2/complete`.
 
-The migration changes boot0 last. boot0 rewrites its own first sector on the
-card at every boot with a new checksum and memory-training values, so a hash
-can pin only the bytes after that sector. The migration checks the magic, the
-length, the checksum and the pinned bytes. It then writes that one sector back
-with the debug byte cleared and the checksum adjusted, and reads all of boot0
-again to verify it. If boot0 fails any check, the migration leaves it
-untouched, still replaces the other two files, and records the reason.
+### Step 2: fast native loader install (`native`)
 
-### Checks, failure handling and recovery
+Runs once Step 1 is complete and installs the release's native loader
+generation (`SPEEDING UP BOOT`):
 
-Before it writes, the migration checks the target, the partition geometry, the
-hashes of the replacement files, and that userdata is persistent and writable.
-It also needs external power or at least 50% battery. Without either it leaves
-no marker and tries again at a later boot. Charging-only and USB-storage
-sessions do not migrate.
+1. Checks the card layout, verifies the files in `/usr/share/baseos/native/`,
+   and saves first-time backups of the areas it will touch under
+   `/data/boot-native-v1/`.
+2. **Holds the stock latch** before writing anything, so a reset at almost any
+   point starts the stock fallback loader.
+3. Writes `firmware.bin` (+40 MiB) and `image.bin` (+48 MiB) inside `p4`,
+   where stock U-Boot never reads.
+4. Updates `recovery-toc.bin` at sector 32800 if it has not already been
+   installed (cards coming from v1.4.0 or older).
+5. Writes the boot capsule body first and its 512-byte header last. If power
+   drops mid-write, the header checksum fails and the chip's BootROM falls back
+   to the untouched stock `boot0` at sector 512.
+6. Reads back and verifies every area by SHA-256, clears the stock latch, syncs
+   the unit's wake memory settings, and writes `/data/boot-native-v1/done-<generation>`.
 
-Before the first write, the migration makes sure userdata holds a recovery
-copy. If the first migration's copy of the original pair in
-`/data/boot-gzip-v1/` is intact, that copy is enough. Otherwise the migration
-saves the installed boot package and the installed image's own bytes in
-`/data/boot-pair-v2/`. It never modifies `/data/boot-gzip-v1/`.
+Because the stock latch stays held throughout and the backup `boot0` stays
+untouched, this step runs at **any battery level** and finishes in a few
+seconds. The new fast loader takes effect on the next restart. If a write fails
+before completion, the latch stays held so the handheld keeps booting stock,
+and BaseOS tries up to three times before giving up for that generation.
 
-If a write or a readback fails, the migration writes the previous files back
-and verifies them. If that verification also fails, it stops frontend startup
-and update confirmation, asks on screen to keep power on, and leaves ADB
-running. Do not restart the device in that state. The previous files are in
-`/tmp`.
+### Power loss and recovery
 
-**A power loss during the migration can leave the card unbootable.** The A/B
-rootfs slots do not cover the boot areas. The boot package has no second copy.
-boot0 has one, but nobody has tested whether the boot ROM falls back to it.
-Coming from the gzip pair, the card still boots if power fails between two
-steps. Power lost during a write can leave that file half written. Coming from
-the original pair, power lost at any point after the first write leaves the
-card unbootable. To repair such a card, write the saved files back from
-another computer or reflash it.
+The A/B rootfs slots do not cover the shared boot areas. A power loss mid-write
+while migrating from `original` (Step 1), or during the brief moment Step 2
+updates the recovery U-Boot package on a card coming from v1.4.0 or older, can
+leave the stock fallback unbootable.
 
-`/data/boot-pair-v2/migration.log` records each run. `complete` holds
-`installed`, `already-installed`, `rolled-back` or `skipped:` with a reason,
-and a note if the migration left boot0 unchanged. Later boots test only that
-`complete` exists, with a shell builtin, and start no helper.
+If a write or readback fails and restoring the previous U-Boot package cannot
+be verified, `baseos-boot-migrate` halts startup, shows
+**`BOOT UPDATE FAILED: KEEP POWER ON`**, and leaves adb running with the
+previous copies in `/tmp`. Do not reset the handheld in that state; keep power
+connected and restore over adb, or reflash the card on a computer.
 
-Only a manual slot flip can start an older rootfs on the new boot files. That
-rootfs still boots, with two faults. It lacks the wait for the second card slot
-described in [rootfs and init](01-rootfs-and-init.md), so it may pick TF1 as
-the frontend card. It also lacks `h700_late_usb.ko`, so five USB host
-controllers stay off.
+## Validation
 
-## Validation and timing
-
-`tests/test-fast-boot-emulation.py` and `tests/test-kernel-gzip-emulation.py`
-run each target's own U-Boot under Unicorn against the exact boot image the
-build ships. For all eleven targets U-Boot asks the card for exactly the
-image's bytes, unpacks the original kernel, copies the 512-byte ramdisk and
-appends the header command line to `bootargs`. The tests model the hardware
-calls. They run U-Boot's functions, not a whole boot, and they say nothing
-about how each target's kernel responds. Every target's kernel does contain
-the three arguments and the ext4 options and error counter that `rcS` uses.
-boot0's code is byte-identical on all eleven targets. Only its first 0x1300
-bytes differ, and they hold per-board settings such as memory timings.
-
-`tests/test-kernel-gzip.py` checks the derived files and the corruption gates
-for every target. `tests/test-boot-migration.sh` runs the real migration script
-on ordinary files in a disposable Alpine container. It covers every
-transition, a failure injected at each write, the rollback, the boot0 checksum
-arithmetic, and one run with the files the build produces for the RG SP.
-`tests/test-root-mount.sh` covers the root-partition steps in `rcS`.
-`tests/test-late-usb.py` checks, for every target, that the module knows every
-controller the build holds back. `h700_late_usb.ko` builds for all eleven
-kernels, and every symbol version it imports matches each of them.
-
-An RG SP, an RG40XX V and an RG34XX SP have booted these files. On the RG SP,
-a card running release 1.3.0 took the update from a `.bosupd` and migrated on
-its first boot.
-The updater later installed the final build of this branch the same way, and
-that build passed all 39 checks of `validate-on-device.sh`. Warm
-restarts with USB attached gave these medians, in seconds from the hardware
-counter's origin:
-
-| | Before Linux | Linux to handoff | Combined |
-| --- | ---: | ---: | ---: |
-| Release 1.3.0, 3 boots | 3.46 | 2.26 | 5.73 |
-| Everything except the USB change, 4 boots | 2.72 | 1.70 | 4.41 |
-
-The USB change was measured later with TF2 removed, so NextUI started from
-TF1. Medians of three boots each:
-
-| | Before Linux | Linux to handoff | Combined |
-| --- | ---: | ---: | ---: |
-| Everything except the USB change | 2.76 | 1.63 | 4.37 |
-| With the five controllers started by the module | 2.77 | 1.34 | 4.17 |
-
-Measured one change at a time, serial output in the three stages costs about
-0.7 s, the initramfs 0.5 s, the USB host controllers 0.3 s, the slow RCU grace
-periods 0.2 s and the two waits removed from `rcS` under 0.1 s. Those runs were
-separate, so the parts do not sum exactly to the difference. About one boot in twelve spent 0.3 to 0.6 s
-longer before Linux. Three of those four boots followed a large write to the
-card.
-
-On the new files the RG SP slept for 30 seconds, woke on an RTC alarm and
-resumed with the frontend, Wi-Fi, GPU and all six USB host controllers
-working. A cold power-on with TF2 removed took 4.38 s before the USB change
-and used TF1 without waiting for the empty slot. A USB audio adapter on the
-OTG port worked as a host device after the USB change. The OTG port has its
-own host controllers, which the kernel starts on demand, so that test does not
-cover the five controllers the module starts. The RG SP has no known connector
-for those.
-
-An RG40XX V with release 1.3.0 and the Slot frontend on TF2 took the same kind
-of update. It migrated on its first boot and started on the new files at the
-next restart, with all five held-back controllers running and TF2 chosen as
-the frontend card. Its time to the handoff fell from 5.93 s to 4.22 s. It also
-passed a 25-second sleep. An RG34XX SP with Slot on TF2 did the same, and its
-time to the handoff fell from 7.44 s to 5.79 s. The other eight models have not
-booted these files at all.
-[The experiment notes](../experiments/h700-boot-speed/README.md) list each
-measurement, and [boot profiling](09-boot-profiling.md) explains how the stages
-are measured.
+- `tests/test-kernel-gzip.py`, `tests/test-fast-boot-emulation.py`, and
+  `tests/test-kernel-gzip-emulation.py` verify the derived stock-fallback files
+  and run every model's U-Boot under Unicorn emulation.
+- `tests/test-boot-migration.sh`, `tests/test-native-migration.py`, and
+  `tests/test-native-health.sh` test both migration steps, write-failure
+  rollbacks, and native health acceptance offline.
+- `tests/test-root-mount.sh` and `tests/test-late-usb.py` verify read-only root
+  handling and deferred USB controller matching across all eleven models.
+- Detailed boot-speed measurements and bring-up evidence live in
+  [experiments/h700-boot-speed/README.md](../experiments/h700-boot-speed/README.md)
+  and [boot performance](09-boot-profiling.md).

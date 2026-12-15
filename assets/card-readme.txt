@@ -17,11 +17,12 @@ To install NextUI:
 Base OS detects MinUI.zip, runs NextUI's installer, and launches it. On every
 boot after that it goes straight to NextUI in a few seconds.
 
-To install Slot (a GBA frontend designed for the Anbernic RG SP):
+To install Slot (a GB, GBC, and GBA frontend):
 
   1. Extract Slot's H700 release on your computer.
   2. Copy the contents of its slot-<version> folder to the root of this card.
-  3. Add games to Games/ and an optional gba_bios.bin to BIOS/, then reboot.
+  3. Put unzipped games in Games/GB/, Games/GBC/, or Games/GBA/, and optional
+     BIOS files (gb_bios.bin, gbc_bios.bin, gba_bios.bin) in BIOS/, then reboot.
 
 To update Slot, replace its System folder with the one from a new release.
 
@@ -37,12 +38,15 @@ To install another compatible frontend:
   Base OS launches System/frontend (binary), or System/launch_frontend.sh
   if the binary is absent.
 
-Base OS detects and starts your installed frontend automatically. You can
-also use a FAT32/exFAT card in TF2; when inserted, that card is used instead
-of this card's data partition.
+Base OS detects and starts your installed frontend automatically. Keep one
+frontend per card, and never reformat this TF1 card. You can also put your
+frontend on a separate TF2 card instead — format TF2 as FAT32 for all
+frontends (NextUI also supports exFAT). Whenever a readable TF2 card is
+inserted, Base OS uses it instead of this card's data partition.
 
-Frontend setup and developer details:
-https://github.com/pvaibhav/BaseOS#installation
+Installation guide and developer details:
+https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide
+https://github.com/pvaibhav/BaseOS#installation-and-updates
 
 Updating Base OS
 ----------------
@@ -55,7 +59,12 @@ Your Roms, Bios, Saves and settings are not touched, and the previous version
 stays on the card. If initialization repeatedly fails before the frontend
 session starts, Base OS can roll back automatically. Failures before the
 update checker can run require recovery or reflashing. The applied .bosupd
-file is deleted automatically after the update is verified and committed.
+file is deleted automatically once the update is verified and committed,
+before restarting.
+
+If an update also changes the fast boot loader, the handheld may restart once
+automatically on its way to installing the new loader (showing "SPEEDING UP
+BOOT"). Just let it finish.
 
 This card's whole capacity is available now — Base OS expanded it to fill the
 card on first boot.

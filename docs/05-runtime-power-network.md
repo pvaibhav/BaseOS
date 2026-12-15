@@ -23,11 +23,12 @@ from the wake set, so POWER wakes the device but opening the lid alone does
 not. Non-SP kernels do not expose `os_sleep` and use the full USB-stop path.
 
 When the fast native loader is installed, `rcS` (and `baseos-boot-migrate`
-after installing it) runs `native-health --sync-wake-dram` so the capsule's
-sector-16 header holds this unit's own memory settings. On standby wake, the
-capsule hands that block to the embedded vendor `boot0` before resume. Already
-synced cards exit after a single direct-I/O sector read; moving a card to a
-different unit updates the header on its next boot.
+after installing it) runs `native-health --sync-wake-dram` so the boot
+capsule's sector-16 header (the small entry wrapper loaded first from the card;
+see [fast boot](12-kernel-gzip.md)) holds this unit's own memory settings. On
+standby wake, the capsule hands that block to the embedded vendor `boot0`
+before resume. Already synced cards exit after a single direct-I/O sector read;
+moving a card to a different unit updates the header on its next boot.
 
 ## 3. Wi-Fi
 
@@ -150,6 +151,28 @@ modules against each target's own kernel. The check rejects:
 - an export that the kernel already provides.
 
 Validated on RG34XX with USB headphones.
+
+### Rumble (software PWM)
+
+Stock H700 kernels expose two rumble paths — the sysfs
+`/sys/class/power_supply/axp2202-battery/moto` node (used by NextUI and
+minarch) and the `ANBERNIC-keys` `EV_FF` input device (used by standalone SDL2
+and PortMaster ports). Both drive the vibration motor at full battery voltage
+with plain on/off control, which feels harsh and ignores rumble intensity.
+
+Each rootfs ships `h700_rumble_pwm.ko` (compiled alongside the audio module in
+`build-audio-module.sh` and loaded in the background by `rcS`). It wraps both
+paths with a 50 Hz software PWM timer:
+
+- Boolean writes to `moto` are capped at `max_duty_pct` (default **60%**).
+- Graded `FF_RUMBLE` magnitudes from `EV_FF` map proportionally across
+  `min_duty_pct` (default **40%**) to `max_duty_pct` (default **60%**).
+- A suspend notifier stops the motor cleanly before deep sleep.
+
+Both `min_duty_pct` and `max_duty_pct` are standard module parameters (`0–100`)
+under `/sys/module/h700_rumble_pwm/parameters/`. `tests/test-rumble-pwm.py`
+checks the rumble logic, and `tools/audio_module.py` verifies the compiled
+module against each target's vendor kernel during the build.
 
 ## 4. Bluetooth audio
 

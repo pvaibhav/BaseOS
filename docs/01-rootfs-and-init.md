@@ -10,8 +10,12 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 `build-rootfs.sh` combines:
 
 - Static BusyBox and tools that `build-tools.sh` builds: Dropbear, SFTP server,
-  curl with CA certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
-  `axp-off` and `charger-wait`.
+  curl with CA certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`,
+  `gptslot`, `axp-off`, `charger-wait`, `boot-clock`, `native-health`,
+  `baseos-regs`, and `e2fsck`.
+- Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
+  `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus `snd-usb-audio.ko` and helpers
+  for models whose stock kernel omits USB audio) and the PanVK Vulkan driver.
 - Vendor userspace that `manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
   ALSA, wireless services, Bluetooth/BlueALSA/D-Bus, timezone data and modules.
 - ARMHF compatibility libraries and loader, including stock fbdev Mali and
@@ -112,10 +116,10 @@ getty. It invokes `rcK` on shutdown.
 2. Handle charger-origin startup before ordinary initialization; see
    [charger-only boot](11-charger-only-boot.md).
 3. Start Mali in the background. Mount `/data`, accept the native boot
-   (`native-health --accept`), then load `h700_late_usb.ko` in the background to
-   start the USB host controllers held back by the
-   [boot files](12-kernel-gzip.md). Check the system-update trial only when
-   `/data/update/state` exists.
+   (`native-health --accept`), then load `h700_late_usb.ko`,
+   `h700_rumble_pwm.ko`, and (where shipped) the USB audio modules in the
+   background. Check the system-update trial only when `/data/update/state`
+   exists.
 4. Restore `/run/localtime` inline from `/data/timezone` (deferring `baseos-ntp`
    by 2 s when enabled), restore entropy, and read the RTC as UTC with
    `hwclock -u -s`. On targets with Wi-Fi or Bluetooth, start radio
@@ -131,10 +135,12 @@ getty. It invokes `rcK` on shutdown.
    that charger handling kept. Select USB-storage mode before mounting
    frontend storage.
 7. For normal startup, mount usable TF2 p1 or fall back to TF1 p7. Apply
-   `baseos.conf` from TF1, then run `baseos-update apply` only if a `*.bosupd`
-   file is present. When TF1 was mounted only for its settings, unmount it in
-   the background, because the unmount takes about 60 ms. Storage mode uses
-   configuration defaults and skips card access and update application.
+   `baseos.conf` from TF1, run `baseos-update apply` only if a `*.bosupd` file
+   is present, sync per-unit wake memory settings (`native-health --sync-wake-dram`),
+   and start the speaker-amp repair and optional startup sound. When TF1 was
+   mounted only for its settings, unmount it in the background, because the
+   unmount takes about 60 ms. Storage mode uses configuration defaults and skips
+   card access, update application, audio repair and startup sound.
 8. Start SSH/SFTP and USB adb through `/etc/init.d/dev` in the background after
    a 2 s delay so they do not contend with the frontend's first frame.
 
@@ -143,9 +149,11 @@ or mdev; devtmpfs provides device nodes. Bluetooth starts D-Bus on demand.
 
 ## 4. Frontend session
 
-`frontend-session` confirms an update trial when the session starts, even if no
-frontend is installed. In USB-storage mode it waits for the gadget result,
-displays the storage status and keeps the frontend stopped.
+`frontend-session` runs any pending boot-file or fast-loader migration
+(`baseos-boot-migrate`) before confirming an update trial, and confirms the
+trial when the session starts even if no frontend is installed. In USB-storage
+mode it skips migration, waits for the gadget result, displays the storage
+status and keeps the frontend stopped.
 
 Normal sessions retry card mounting and run pending `MinUI.zip`/`*.pakz`
 installers. They then use the first of these entry points found on the card:
