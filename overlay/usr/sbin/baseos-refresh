@@ -107,7 +107,7 @@ case "$cmd" in
 		done
 		require_sysfs
 		if [ "$val" = stock ] || [ "$val" = reset ] || [ "$val" = 0 ]; then
-			printf '1\n' > "$SYSFS/reset"
+			echo 1 > "$SYSFS/reset"
 			exit 0
 		fi
 		if [ "$as_mhz" -eq 1 ]; then
@@ -122,12 +122,12 @@ case "$cmd" in
 			fi
 		fi
 		if [ "$unsafe" -eq 1 ]; then
-			printf '1\n' > "$SYSFS/allow_unsafe"
+			echo 1 > "$SYSFS/allow_unsafe"
 		fi
 		if [ -n "$revert_ms" ]; then
-			printf '%s\n' "$revert_ms" > "$SYSFS/revert_ms"
+			echo "$revert_ms" > "$SYSFS/revert_ms"
 		fi
-		if ! printf '%s\n' "$target_mhz" > "$SYSFS/refresh_mhz" 2>/dev/null; then
+		if ! echo "$target_mhz" > "$SYSFS/refresh_mhz" 2>/dev/null; then
 			read -r cur_min < "$SYSFS/min_mhz"
 			read -r cur_max < "$SYSFS/max_mhz"
 			echo "baseos-refresh: rejected ${target_mhz} mHz (allowed: ${cur_min}..${cur_max} mHz; pass --unsafe to unlock)" >&2
@@ -136,12 +136,12 @@ case "$cmd" in
 		;;
 	confirm)
 		require_sysfs
-		printf '0\n' > "$SYSFS/revert_ms"
+		echo 0 > "$SYSFS/revert_ms"
 		;;
 	reset)
 		require_sysfs
-		printf '0\n' > "$SYSFS/allow_unsafe" 2>/dev/null || :
-		printf '1\n' > "$SYSFS/reset"
+		echo 0 > "$SYSFS/allow_unsafe" 2>/dev/null || :
+		echo 1 > "$SYSFS/reset"
 		;;
 	limits)
 		require_sysfs
