@@ -702,6 +702,16 @@ nextui_card
 rm -f /data/update/state
 run_session
 [ "$status" -eq 0 ] && [ ! -e /tmp/update.log ]
-echo 'ok: steady-state boot without /data/update/state skips baseos-update confirm'
+grep -qx 'XDG_CACHE_HOME=/data/cache' /tmp/frontend-env.log
+grep -qx 'MESA_SHADER_CACHE_MAX_SIZE=32M' /tmp/frontend-env.log
+echo 'ok: steady-state boot without /data/update/state skips baseos-update confirm and exports default cache env'
+
+reset
+nextui_card
+XDG_CACHE_HOME=/mnt/sdcard/.cache MESA_SHADER_CACHE_MAX_SIZE=64M run_session
+[ "$status" -eq 0 ]
+grep -qx 'XDG_CACHE_HOME=/mnt/sdcard/.cache' /tmp/frontend-env.log
+grep -qx 'MESA_SHADER_CACHE_MAX_SIZE=64M' /tmp/frontend-env.log
+echo 'ok: frontend-session preserves caller-supplied cache env overrides'
 echo 'frontend session tests passed'
 TEST

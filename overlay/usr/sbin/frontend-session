@@ -10,6 +10,12 @@ if [ -r /etc/baseos-release ]; then
 	set +a
 fi
 
+# Root is mounted read-only; provide a writable persistent cache location and
+# bound Mesa's shader cache to fit comfortably on the 128 MiB /data partition.
+: "${XDG_CACHE_HOME:=/data/cache}"
+: "${MESA_SHADER_CACHE_MAX_SIZE:=32M}"
+export XDG_CACHE_HOME MESA_SHADER_CACHE_MAX_SIZE
+
 SD=/mnt/sdcard
 . /usr/share/baseos/boot-log.sh
 select_boot_log

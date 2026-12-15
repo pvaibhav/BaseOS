@@ -14,6 +14,11 @@ and `mali_kbase` r20p0 (UK 11.17) stay unchanged.
 GLES continues to come from the vendor Mali blob. Frontends that do not load
 `libvulkan.so.1` never touch these files.
 
+Because `/` is mounted read-only, `/root/.cache` links to `/data/cache` and
+`frontend-session` and `/etc/profile` default `XDG_CACHE_HOME=/data/cache` and
+`MESA_SHADER_CACHE_MAX_SIZE=32M` so PanVK's shader cache works out of the box
+without filling the 128 MiB `/data` partition.
+
 ## Source
 
 PanVK on kbase comes from

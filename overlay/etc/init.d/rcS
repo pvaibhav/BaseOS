@@ -105,7 +105,7 @@ fi
 if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
 fi
-/bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear
+/bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear /data/cache
 /bin/ln -sfn /data/bluetooth /var/lib/bluetooth
 
 # Native loader health is independent of root-slot trial confirmation. Finish
