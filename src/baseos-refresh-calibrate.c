@@ -1,11 +1,13 @@
 /* Interactive visual binary-search refresh-rate calibrator for BaseOS H700.
  *
  * Drives /sys/kernel/baseos_panel/ with the kernel dead-man auto-revert timer
- * armed on every trial, renders a live motion + checkerboard test pattern
- * directly to /dev/fb0 (respecting BASEOS_PANEL_ROTATION_CCW), accepts either
- * handheld buttons (A=clean, B=glitch, MENU/START=abort) or stdin (y/n/q),
- * binary-searches both upper and lower panel limits, and saves a shareable
- * JSON + text report onto /mnt/sdcard/.
+ * armed on every trial, takes exclusive evdev input grab (EVIOCGRAB) and
+ * temporarily pauses any running frontend (SIGSTOP -> SIGCONT on exit) so
+ * button presses never leak and nothing competes for /dev/fb0.
+ *
+ * Renders a calm, double-buffered visual test (one smoothly gliding white bar
+ * plus a solid mid-gray flicker/shimmer check patch) and saves shareable JSON
+ * and text limit reports to /mnt/sdcard/.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -30,16 +32,15 @@
 /* Anbernic H700 ANBERNIC-keys codes. */
 #define H700_BTN_A       304 /* BTN_SOUTH */
 #define H700_BTN_B       305 /* BTN_EAST */
-#define H700_BTN_Y       306 /* BTN_C */
-#define H700_BTN_X       307 /* BTN_NORTH */
 #define H700_BTN_SELECT  310
 #define H700_BTN_START   311
 #define H700_BTN_MENU    312
 #define H700_BTN_MENU2   316
 #define H700_BTN_MENU3   354
 
-#define MAX_TRIALS 64
-#define MAX_INPUT_FDS 8
+#define MAX_TRIALS      64
+#define MAX_INPUT_FDS   16
+#define MAX_PAUSED_PIDS 32
 
 struct panel_info {
 	int active;
@@ -91,10 +92,15 @@ struct fb_ctx {
 	int fd;
 	uint8_t *map;
 	size_t map_len;
+	uint32_t *backbuf;
+	struct fb_var_screeninfo vinfo;
 	unsigned phys_w;
 	unsigned phys_h;
 	unsigned stride;
 	unsigned bpp;
+	unsigned orig_yoffset;
+	int double_buf;
+	int cur_page;
 	int rot_ccw; /* 0 or 90 */
 	unsigned log_w;
 	unsigned log_h;
@@ -105,6 +111,10 @@ static volatile sig_atomic_t g_abort = 0;
 static int g_armed = 0;
 static struct termios g_orig_termios;
 static int g_have_termios = 0;
+static int g_in_fds[MAX_INPUT_FDS];
+static int g_nfds = 0;
+static pid_t g_paused_pids[MAX_PAUSED_PIDS];
+static int g_npaused = 0;
 
 /* Compact 5x7 uppercase + digit + symbol bitmap font (ASCII 32..95). */
 static const uint8_t FONT5X7[][5] = {
@@ -220,6 +230,83 @@ static int read_file_text(const char *path, char *buf, size_t len)
 	return 0;
 }
 
+/* ---------- Frontend pause/resume + exclusive input grab ---------- */
+
+static int is_frontend_process(const char *comm, const char *cmdline)
+{
+	static const char *const NAMES[] = {
+		"slot", "nextui.elf", "minarch.elf", "keymon.elf",
+		"MainUI", "frontend", "show2.elf", "retroarch", NULL
+	};
+	for (int i = 0; NAMES[i]; i++) {
+		if (strcmp(comm, NAMES[i]) == 0)
+			return 1;
+	}
+	if (cmdline && (strstr(cmdline, "/System/slot") ||
+			strstr(cmdline, "/System/frontend") ||
+			strstr(cmdline, "/MinUI.pak/") ||
+			strstr(cmdline, "/spruce/"))) {
+		return 1;
+	}
+	return 0;
+}
+
+static void pause_frontends(void)
+{
+	DIR *d = opendir("/proc");
+	if (!d)
+		return;
+	pid_t self = getpid();
+	pid_t ppid = getppid();
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL && g_npaused < MAX_PAUSED_PIDS) {
+		if (!isdigit((unsigned char)de->d_name[0]))
+			continue;
+		pid_t pid = (pid_t)atoi(de->d_name);
+		if (pid <= 1 || pid == self || pid == ppid)
+			continue;
+		char path[128], comm[64], cmdline[256];
+		snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
+		if (read_file_text(path, comm, sizeof(comm)) < 0)
+			continue;
+		snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+		cmdline[0] = '\0';
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd >= 0) {
+			ssize_t n = read(fd, cmdline, sizeof(cmdline) - 1);
+			close(fd);
+			if (n > 0) {
+				for (ssize_t i = 0; i < n; i++)
+					if (cmdline[i] == '\0') cmdline[i] = ' ';
+				cmdline[n] = '\0';
+			}
+		}
+		if (!is_frontend_process(comm, cmdline))
+			continue;
+		if (kill(pid, SIGSTOP) == 0)
+			g_paused_pids[g_npaused++] = pid;
+	}
+	closedir(d);
+	if (g_npaused > 0)
+		usleep(60000); /* let any in-flight fb0 swap settle */
+}
+
+static void resume_frontends(void)
+{
+	for (int i = 0; i < g_npaused; i++)
+		(void)kill(g_paused_pids[i], SIGCONT);
+	g_npaused = 0;
+}
+
+static void close_input_fds(void)
+{
+	for (int i = 0; i < g_nfds; i++) {
+		(void)ioctl(g_in_fds[i], EVIOCGRAB, (void *)0);
+		close(g_in_fds[i]);
+	}
+	g_nfds = 0;
+}
+
 static void restore_safety(void)
 {
 	if (g_armed) {
@@ -228,6 +315,8 @@ static void restore_safety(void)
 		(void)write_sysfs_uint("reset", 1);
 		g_armed = 0;
 	}
+	close_input_fds();
+	resume_frontends();
 	if (g_have_termios) {
 		tcsetattr(STDIN_FILENO, TCSANOW, &g_orig_termios);
 		g_have_termios = 0;
@@ -327,7 +416,7 @@ static void read_baseos_release_key(const char *key, char *out, size_t out_len,
 	}
 }
 
-/* ---------- Framebuffer visual pattern renderer ---------- */
+/* ---------- Double-buffered RAM-backed framebuffer renderer ---------- */
 
 static int fb_open_ctx(struct fb_ctx *fb, int rot_ccw)
 {
@@ -335,18 +424,17 @@ static int fb_open_ctx(struct fb_ctx *fb, int rot_ccw)
 	fb->fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
 	if (fb->fd < 0)
 		return -1;
-	struct fb_var_screeninfo vinfo;
 	struct fb_fix_screeninfo finfo;
-	if (ioctl(fb->fd, FBIOGET_VSCREENINFO, &vinfo) < 0 ||
+	if (ioctl(fb->fd, FBIOGET_VSCREENINFO, &fb->vinfo) < 0 ||
 	    ioctl(fb->fd, FBIOGET_FSCREENINFO, &finfo) < 0) {
 		close(fb->fd);
 		fb->fd = -1;
 		return -1;
 	}
-	fb->phys_w = vinfo.xres;
-	fb->phys_h = vinfo.yres;
+	fb->phys_w = fb->vinfo.xres;
+	fb->phys_h = fb->vinfo.yres;
 	fb->stride = finfo.line_length;
-	fb->bpp = vinfo.bits_per_pixel;
+	fb->bpp = fb->vinfo.bits_per_pixel;
 	fb->map_len = (size_t)finfo.smem_len;
 	if (fb->bpp != 32 || fb->map_len < (size_t)fb->stride * fb->phys_h) {
 		close(fb->fd);
@@ -360,6 +448,18 @@ static int fb_open_ctx(struct fb_ctx *fb, int rot_ccw)
 		fb->fd = -1;
 		return -1;
 	}
+	fb->backbuf = malloc((size_t)fb->stride * fb->phys_h);
+	if (!fb->backbuf) {
+		munmap(fb->map, fb->map_len);
+		fb->map = NULL;
+		close(fb->fd);
+		fb->fd = -1;
+		return -1;
+	}
+	fb->double_buf = (fb->vinfo.yres_virtual >= fb->phys_h * 2U &&
+			  fb->map_len >= (size_t)fb->stride * fb->phys_h * 2U);
+	fb->orig_yoffset = fb->vinfo.yoffset;
+	fb->cur_page = 0;
 	fb->rot_ccw = (rot_ccw == 90) ? 90 : 0;
 	if (fb->rot_ccw == 90) {
 		fb->log_w = fb->phys_h;
@@ -368,16 +468,17 @@ static int fb_open_ctx(struct fb_ctx *fb, int rot_ccw)
 		fb->log_w = fb->phys_w;
 		fb->log_h = fb->phys_h;
 	}
-	/* Ensure visible yoffset = 0. */
-	if (vinfo.yoffset != 0) {
-		vinfo.yoffset = 0;
-		(void)ioctl(fb->fd, FBIOPAN_DISPLAY, &vinfo);
-	}
 	return 0;
 }
 
 static void fb_close_ctx(struct fb_ctx *fb)
 {
+	if (fb->fd >= 0 && fb->vinfo.yoffset != fb->orig_yoffset) {
+		fb->vinfo.yoffset = fb->orig_yoffset;
+		(void)ioctl(fb->fd, FBIOPAN_DISPLAY, &fb->vinfo);
+	}
+	free(fb->backbuf);
+	fb->backbuf = NULL;
 	if (fb->map) {
 		munmap(fb->map, fb->map_len);
 		fb->map = NULL;
@@ -385,6 +486,22 @@ static void fb_close_ctx(struct fb_ctx *fb)
 	if (fb->fd >= 0) {
 		close(fb->fd);
 		fb->fd = -1;
+	}
+}
+
+static void fb_present(struct fb_ctx *fb)
+{
+	if (!fb->map || !fb->backbuf)
+		return;
+	size_t page_bytes = (size_t)fb->stride * fb->phys_h;
+	if (fb->double_buf) {
+		int next_page = fb->cur_page ^ 1;
+		memcpy(fb->map + (size_t)next_page * page_bytes, fb->backbuf, page_bytes);
+		fb->vinfo.yoffset = (unsigned)next_page * fb->phys_h;
+		(void)ioctl(fb->fd, FBIOPAN_DISPLAY, &fb->vinfo);
+		fb->cur_page = next_page;
+	} else {
+		memcpy(fb->map, fb->backbuf, page_bytes);
 	}
 }
 
@@ -400,7 +517,7 @@ static inline void fb_put_px(struct fb_ctx *fb, unsigned lx, unsigned ly, uint32
 		px = lx;
 		py = ly;
 	}
-	uint32_t *row = (uint32_t *)(fb->map + (size_t)py * fb->stride);
+	uint32_t *row = (uint32_t *)((uint8_t *)fb->backbuf + (size_t)py * fb->stride);
 	row[px] = argb;
 }
 
@@ -433,141 +550,152 @@ static void fb_draw_char(struct fb_ctx *fb, unsigned x, unsigned y,
 static void fb_draw_text(struct fb_ctx *fb, unsigned x, unsigned y,
 			 const char *s, unsigned scale, uint32_t fg)
 {
-	for (size_t i = 0; s[i]; i++) {
+	for (size_t i = 0; s[i]; i++)
 		fb_draw_char(fb, x + (unsigned)i * 6U * scale, y, s[i], scale, fg);
-	}
 }
 
-static void fb_render_trial(struct fb_ctx *fb, const char *phase, int step,
-			    unsigned target_mhz, const struct panel_info *pi,
-			    double measured_hz, int d_err, int d_skip,
-			    double frac_left, unsigned frame_idx)
+static void fb_render_intro(struct fb_ctx *fb, const struct panel_info *stock)
 {
-	if (!fb->map)
+	if (!fb->backbuf)
 		return;
 	unsigned w = fb->log_w, h = fb->log_h;
-	/* Background */
-	fb_fill_rect(fb, 0, 0, w, h, 0xff10141cU);
-	/* Crisp 2px outer frame border (catches porch shift / clipping). */
-	fb_fill_rect(fb, 0, 0, w, 2, 0xff38bdf8U);
-	fb_fill_rect(fb, 0, h - 2, w, 2, 0xff38bdf8U);
-	fb_fill_rect(fb, 0, 0, 2, h, 0xff38bdf8U);
-	fb_fill_rect(fb, w - 2, 0, 2, h, 0xff38bdf8U);
+	fb_fill_rect(fb, 0, 0, w, h, 0xff141820U);
+	fb_fill_rect(fb, 0, 0, w, 3, 0xff38bdf8U);
+
+	fb_draw_text(fb, 24, 24, "PANEL REFRESH CALIBRATOR", 2, 0xff38bdf8U);
+
+	char info[96];
+	snprintf(info, sizeof(info), "STOCK: %u.%02u HZ  (%uX%u)",
+		 stock->stock_mhz / 1000, (stock->stock_mhz % 1000) / 10,
+		 stock->width, stock->height);
+	fb_draw_text(fb, 24, 62, info, 2, 0xffe2e8f0U);
+
+	fb_draw_text(fb, 24, 114, "WHAT TO LOOK FOR ON EACH STEP:", 2, 0xfff8fafcU);
+	fb_draw_text(fb, 24, 150, "CLEAN:  WHITE BAR GLIDES SMOOTHLY", 1, 0xff4ade80U);
+	fb_draw_text(fb, 24, 170, "        GRAY BOX IS CALM, TEXT IS CRISP", 1, 0xff4ade80U);
+	fb_draw_text(fb, 24, 206, "BROKEN: BLACK/GARBLED SCREEN, FLICKER,", 1, 0xfff87171U);
+	fb_draw_text(fb, 24, 226, "        SHIMMERING TEXT, OR JUMPING BAR", 1, 0xfff87171U);
+
+	fb_draw_text(fb, 24, 276, "IF THE SCREEN GOES BLACK, DO NOTHING:", 1, 0xfffbbf24U);
+	fb_draw_text(fb, 24, 296, "IT AUTO-REVERTS TO STOCK IN 7 SECONDS.", 1, 0xfffbbf24U);
+
+	fb_draw_text(fb, 24, h - 68, "[A] START CALIBRATION", 2, 0xff22c55eU);
+	fb_draw_text(fb, 24, h - 36, "[MENU / START] EXIT", 2, 0xff94a3b8U);
+	fb_present(fb);
+}
+
+/* Calm, high-signal visual test:
+ *  - Single smoothly gliding white vertical bar on a dark track (motion/lock)
+ *  - Solid 50% gray rectangle with crisp white text (flicker/shimmer/contrast)
+ *  - Shrinking dead-man auto-revert bar + clear button hints
+ */
+static void fb_render_trial(struct fb_ctx *fb, const char *phase, int step,
+			    unsigned target_mhz, const struct panel_info *pi,
+			    double measured_hz, double frac_left, double elapsed_sec)
+{
+	if (!fb->backbuf)
+		return;
+	unsigned w = fb->log_w, h = fb->log_h;
+	fb_fill_rect(fb, 0, 0, w, h, 0xff141820U);
 
 	/* Header */
-	char line1[96], line2[96], line3[96];
-	snprintf(line1, sizeof(line1), "PANEL CALIBRATE - %s STEP %d", phase, step);
-	fb_draw_text(fb, 16, 16, line1, 2, 0xffe2e8f0U);
+	char hdr[64], hz_str[48], sub[96];
+	snprintf(hdr, sizeof(hdr), "%s LIMIT - STEP %d", phase, step);
+	fb_draw_text(fb, 20, 16, hdr, 2, 0xff94a3b8U);
 
-	snprintf(line2, sizeof(line2), "TARGET %u.%03u HZ", target_mhz / 1000, target_mhz % 1000);
-	fb_draw_text(fb, 16, 44, line2, 3, 0xff22c55eU);
+	snprintf(hz_str, sizeof(hz_str), "%u.%02u HZ",
+		 target_mhz / 1000, (target_mhz % 1000) / 10);
+	fb_draw_text(fb, 20, 46, hz_str, 4, 0xff22c55eU);
 
-	snprintf(line3, sizeof(line3), "PCLK %u.%02uMHZ  N=%u DIV=%u VT=%u  IRQ %.1fHZ E=%d S=%d",
-		 pi->pclk_khz / 1000, (pi->pclk_khz % 1000) / 10,
-		 pi->pll_n, pi->dclk_div, pi->vt, measured_hz, d_err, d_skip);
-	fb_draw_text(fb, 16, 80, line3, 1, 0xff94a3b8U);
+	snprintf(sub, sizeof(sub), "PCLK %u.%01u MHZ   MEASURED %.1f HZ",
+		 pi->pclk_khz / 1000, (pi->pclk_khz % 1000) / 100, measured_hz);
+	fb_draw_text(fb, 20, 88, sub, 1, 0xff94a3b8U);
 
-	/* Visual stress zone: moving bars + fine checkerboard + RGBW ramp. */
-	unsigned z_top = 104;
-	unsigned z_h = (h > 220) ? (h - 210) : 100;
-	unsigned bar_h = (z_h * 55) / 100;
-	unsigned chk_y = z_top + bar_h + 6;
-	unsigned chk_h = (z_h * 25) / 100;
-	unsigned rgb_y = chk_y + chk_h + 6;
-	unsigned rgb_h = (z_h > bar_h + chk_h + 12) ? (z_h - bar_h - chk_h - 12) : 16;
+	/* Test Zone 1: Single smooth gliding white bar across dark track. */
+	unsigned track_x = 20;
+	unsigned track_y = 116;
+	unsigned track_w = w - 40U;
+	unsigned track_h = (h > 360) ? 120U : 84U;
+	fb_fill_rect(fb, track_x, track_y, track_w, track_h, 0xff0b0f16U);
+	fb_fill_rect(fb, track_x, track_y, track_w, 2, 0xff334155U);
+	fb_fill_rect(fb, track_x, track_y + track_h - 2, track_w, 2, 0xff334155U);
 
-	/* Smooth moving vertical bars (4 px per frame). */
-	unsigned shift = (frame_idx * 4U) % 64U;
-	for (unsigned y = z_top; y < z_top + bar_h; y++) {
-		for (unsigned x = 16; x + 16 < w; x++) {
-			unsigned p = (x + shift) % 64U;
-			uint32_t col = (p < 16U) ? 0xfff8fafcU :
-				       (p < 32U) ? 0xff1e293bU :
-				       (p < 48U) ? 0xff38bdf8U : 0xff0f172aU;
-			fb_put_px(fb, x, y, col);
-		}
-	}
+	unsigned bar_w = 28U;
+	unsigned travel = (track_w > bar_w + 4U) ? (track_w - bar_w - 4U) : 1U;
+	/* Constant visual speed: full sweep every 1.4 seconds regardless of Hz. */
+	double cyc = elapsed_sec / 1.4;
+	cyc -= (double)(long)cyc;
+	/* Smooth ping-pong left <-> right. */
+	double pos_f = (cyc < 0.5) ? (cyc * 2.0) : ((1.0 - cyc) * 2.0);
+	unsigned bar_x = track_x + 2U + (unsigned)(pos_f * (double)travel);
+	fb_fill_rect(fb, bar_x, track_y + 8U, bar_w, track_h - 16U, 0xfff8fafcU);
 
-	/* 2x2 pixel checkerboard (catches shimmer / pixel clock lock issues). */
-	for (unsigned y = chk_y; y < chk_y + chk_h; y++) {
-		for (unsigned x = 16; x + 16 < w; x++) {
-			uint32_t col = (((x >> 1) ^ (y >> 1)) & 1U) ? 0xffffffffU : 0xff000000U;
-			fb_put_px(fb, x, y, col);
-		}
-	}
+	/* Test Zone 2: Calm solid 50% gray patch with crisp white text. */
+	unsigned gray_y = track_y + track_h + 18U;
+	unsigned gray_h = (h > gray_y + 120U) ? (h - gray_y - 118U) : 64U;
+	if (gray_h > 110U) gray_h = 110U;
+	fb_fill_rect(fb, track_x, gray_y, track_w, gray_h, 0xff808080U);
+	fb_draw_text(fb, track_x + 24U, gray_y + gray_h / 2U - 7U,
+		     "NO FLICKER - NO SHIMMER", 2, 0xffffffffU);
 
-	/* RGBW gradient strip (catches banding / color distortion). */
-	unsigned strip_w = w - 32U;
-	for (unsigned y = rgb_y; y < rgb_y + rgb_h; y++) {
-		unsigned band = ((y - rgb_y) * 4U) / (rgb_h ? rgb_h : 1U);
-		for (unsigned x = 16; x + 16 < w; x++) {
-			uint32_t v = ((x - 16U) * 255U) / (strip_w ? strip_w : 1U);
-			uint32_t col = 0xff000000U;
-			if (band == 0) col |= (v << 16);
-			else if (band == 1) col |= (v << 8);
-			else if (band == 2) col |= v;
-			else col |= (v << 16) | (v << 8) | v;
-			fb_put_px(fb, x, y, col);
-		}
-	}
-
-	/* Countdown bar for dead-man auto-revert. */
-	unsigned bar_y = h - 84;
-	unsigned bar_w = w - 32U;
+	/* Bottom auto-revert countdown bar + simple controls. */
+	unsigned cd_y = h - 82U;
 	if (frac_left < 0.0) frac_left = 0.0;
 	if (frac_left > 1.0) frac_left = 1.0;
-	unsigned fill_w = (unsigned)((double)bar_w * frac_left);
-	fb_fill_rect(fb, 16, bar_y, bar_w, 14, 0xff1e293bU);
-	fb_fill_rect(fb, 16, bar_y, fill_w, 14, frac_left > 0.3 ? 0xfff59e0bU : 0xffef4444U);
+	unsigned fill_w = (unsigned)((double)track_w * frac_left);
+	fb_fill_rect(fb, track_x, cd_y, track_w, 12, 0xff1e293bU);
+	fb_fill_rect(fb, track_x, cd_y, fill_w, 12, frac_left > 0.3 ? 0xfff59e0bU : 0xffef4444U);
 
-	fb_draw_text(fb, 16, h - 60, "[A] LOOKS CLEAN   [B] GLITCH OR WAIT", 2, 0xfff8fafcU);
-	fb_draw_text(fb, 16, h - 32, "[MENU / START] ABORT AND RESTORE STOCK", 1, 0xff94a3b8U);
+	fb_draw_text(fb, 20, h - 58U, "[A] CLEAN    [B] BROKEN OR WAIT", 2, 0xfff8fafcU);
+	fb_draw_text(fb, 20, h - 28U, "[MENU / START] EXIT AND RESTORE STOCK", 1, 0xff94a3b8U);
+	fb_present(fb);
 }
 
 static void fb_render_message(struct fb_ctx *fb, const char *title,
 			      const char *l1, const char *l2, const char *l3,
 			      const char *l4)
 {
-	if (!fb->map)
+	if (!fb->backbuf)
 		return;
 	unsigned w = fb->log_w, h = fb->log_h;
-	fb_fill_rect(fb, 0, 0, w, h, 0xff10141cU);
-	fb_fill_rect(fb, 0, 0, w, 2, 0xff22c55eU);
-	fb_fill_rect(fb, 0, h - 2, w, 2, 0xff22c55eU);
-	fb_draw_text(fb, 16, 24, title, 2, 0xff22c55eU);
-	if (l1 && *l1) fb_draw_text(fb, 16, 72, l1, 2, 0xfff8fafcU);
-	if (l2 && *l2) fb_draw_text(fb, 16, 108, l2, 2, 0xff38bdf8U);
-	if (l3 && *l3) fb_draw_text(fb, 16, 148, l3, 1, 0xffe2e8f0U);
-	if (l4 && *l4) fb_draw_text(fb, 16, h - 44, l4, 2, 0xfff59e0bU);
+	fb_fill_rect(fb, 0, 0, w, h, 0xff141820U);
+	fb_fill_rect(fb, 0, 0, w, 3, 0xff22c55eU);
+	fb_draw_text(fb, 24, 28, title, 2, 0xff22c55eU);
+	if (l1 && *l1) fb_draw_text(fb, 24, 78, l1, 2, 0xfff8fafcU);
+	if (l2 && *l2) fb_draw_text(fb, 24, 114, l2, 2, 0xff38bdf8U);
+	if (l3 && *l3) fb_draw_text(fb, 24, 158, l3, 1, 0xffe2e8f0U);
+	if (l4 && *l4) fb_draw_text(fb, 24, h - 46, l4, 2, 0xfff59e0bU);
+	fb_present(fb);
 }
 
-/* ---------- Input handling (evdev buttons + terminal stdin) ---------- */
+/* ---------- Input handling (exclusive EVIOCGRAB + stdin) ---------- */
 
-static int open_input_fds(int *fds, int max_fds)
+static void open_and_grab_inputs(void)
 {
-	int count = 0;
 	DIR *d = opendir("/dev/input");
 	if (!d)
-		return 0;
+		return;
 	struct dirent *de;
-	while ((de = readdir(d)) != NULL && count < max_fds) {
+	while ((de = readdir(d)) != NULL && g_nfds < MAX_INPUT_FDS) {
 		if (strncmp(de->d_name, "event", 5) != 0)
 			continue;
 		char path[128];
 		snprintf(path, sizeof(path), "/dev/input/%s", de->d_name);
 		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (fd >= 0)
-			fds[count++] = fd;
+		if (fd >= 0) {
+			/* Exclusive grab so button presses never leak to Slot/NextUI/keymon. */
+			(void)ioctl(fd, EVIOCGRAB, (void *)1);
+			g_in_fds[g_nfds++] = fd;
+		}
 	}
 	closedir(d);
-	return count;
 }
 
-static void drain_inputs(int *fds, int nfds, int use_stdin)
+static void drain_inputs(int use_stdin)
 {
 	struct input_event ev;
-	for (int i = 0; i < nfds; i++) {
-		while (read(fds[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
+	for (int i = 0; i < g_nfds; i++) {
+		while (read(g_in_fds[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
 			;
 	}
 	if (use_stdin) {
@@ -578,13 +706,13 @@ static void drain_inputs(int *fds, int nfds, int use_stdin)
 	}
 }
 
-/* Returns: 'A' (clean), 'B' (glitch), 'Q' (abort), 0 (none yet). */
-static int poll_decision(int *fds, int nfds, int use_stdin, int timeout_ms)
+/* Returns: 'A' (clean/start), 'B' (broken), 'Q' (abort), 0 (none yet). */
+static int poll_decision(int use_stdin, int timeout_ms)
 {
 	struct pollfd pfds[MAX_INPUT_FDS + 1];
 	int n = 0;
-	for (int i = 0; i < nfds; i++) {
-		pfds[n].fd = fds[i];
+	for (int i = 0; i < g_nfds; i++) {
+		pfds[n].fd = g_in_fds[i];
 		pfds[n].events = POLLIN;
 		pfds[n].revents = 0;
 		n++;
@@ -605,11 +733,11 @@ static int poll_decision(int *fds, int nfds, int use_stdin, int timeout_ms)
 	if (rc <= 0)
 		return 0;
 
-	for (int i = 0; i < nfds; i++) {
+	for (int i = 0; i < g_nfds; i++) {
 		if (!(pfds[i].revents & POLLIN))
 			continue;
 		struct input_event ev;
-		while (read(fds[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+		while (read(g_in_fds[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
 			if (ev.type != EV_KEY || ev.value != 1)
 				continue;
 			if (ev.code == H700_BTN_A)
@@ -660,7 +788,7 @@ static void json_escape(FILE *f, const char *s)
 	fputc('"', f);
 }
 
-static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
+static int run_trial(struct fb_ctx *fb, int use_stdin,
 		     const char *phase, int step, unsigned target_mhz,
 		     unsigned timeout_ms, struct trial_record *rec)
 {
@@ -668,7 +796,7 @@ static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
 	snprintf(rec->phase, sizeof(rec->phase), "%s", phase);
 	rec->target_mhz = target_mhz;
 
-	/* Always arm kernel dead-man auto-revert BEFORE touching refresh_mhz. */
+	/* Arm kernel dead-man auto-revert BEFORE changing refresh_mhz. */
 	if (write_sysfs_uint("revert_ms", timeout_ms) < 0) {
 		snprintf(rec->verdict, sizeof(rec->verdict), "rejected");
 		return -1;
@@ -688,20 +816,19 @@ static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
 	rec->vt = pi.vt;
 	rec->wave_bot = pi.pll_wave_bot;
 
-	printf("[%s step %d] Testing %u.%03u Hz (PCLK %u.%02u MHz, N=%u div=%u VT=%u) -> [A/y]=clean [B/n]=glitch [MENU/q]=abort (%us auto-revert)\n",
+	printf("[%s step %d] Testing %u.%03u Hz (PCLK %u.%02u MHz, N=%u div=%u VT=%u) -> [A/y]=clean [B/n]=broken [MENU/q]=exit (%us auto-revert)\n",
 	       phase, step, target_mhz / 1000, target_mhz % 1000,
 	       pi.pclk_khz / 1000, (pi.pclk_khz % 1000) / 10,
 	       pi.pll_n, pi.dclk_div, pi.vt, timeout_ms / 1000);
 	fflush(stdout);
 
-	drain_inputs(in_fds, nfds, use_stdin);
+	drain_inputs(use_stdin);
 
 	long irq0 = 0, irq1 = 0;
 	int err0 = 0, skip0 = 0, err1 = 0, skip1 = 0;
 	read_disp_counters(&irq0, &err0, &skip0);
 	double t0 = now_sec();
 	double deadline = t0 + (double)timeout_ms / 1000.0;
-	unsigned frame = 0;
 	int decision = 0;
 
 	while (!g_abort && now_sec() < deadline) {
@@ -711,10 +838,9 @@ static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
 		double hz = (dt > 0.25 && irq1 >= irq0) ? (double)(irq1 - irq0) / dt : 0.0;
 		double frac = (deadline - t_now) / ((double)timeout_ms / 1000.0);
 
-		fb_render_trial(fb, phase, step, target_mhz, &pi, hz,
-				err1 - err0, skip1 - skip0, frac, frame++);
+		fb_render_trial(fb, phase, step, target_mhz, &pi, hz, frac, dt);
 
-		decision = poll_decision(in_fds, nfds, use_stdin, 16);
+		decision = poll_decision(use_stdin, 16);
 		if (decision != 0)
 			break;
 	}
@@ -726,7 +852,7 @@ static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
 	rec->d_err = err1 - err0;
 	rec->d_skip = skip1 - skip0;
 
-	/* Restore stock between every trial so the panel starts the next step clean. */
+	/* Restore stock between every trial so the panel always starts clean. */
 	(void)write_sysfs_uint("revert_ms", 0);
 	(void)write_sysfs_uint("reset", 1);
 
@@ -742,7 +868,7 @@ static int run_trial(struct fb_ctx *fb, int *in_fds, int nfds, int use_stdin,
 	}
 	if (decision == 'B') {
 		snprintf(rec->verdict, sizeof(rec->verdict), "glitch");
-		printf("  -> GLITCH (measured %.2f Hz, d_err=%d d_skip=%d)\n",
+		printf("  -> BROKEN (measured %.2f Hz, d_err=%d d_skip=%d)\n",
 		       rec->measured_irq_hz, rec->d_err, rec->d_skip);
 		return 0;
 	}
@@ -759,7 +885,7 @@ static void save_reports(const char *out_dir, const struct panel_info *stock,
 			 char *saved_json, size_t saved_json_len)
 {
 	char version[64], build[64], target[64], device[64], model[64], rot[16];
-	char dt_model[128], disp_sys[1024];
+	char dt_model[128];
 
 	read_baseos_release_key("BASEOS_VERSION", version, sizeof(version), "unknown");
 	read_baseos_release_key("BASEOS_BUILD", build, sizeof(build), "unknown");
@@ -769,8 +895,6 @@ static void save_reports(const char *out_dir, const struct panel_info *stock,
 	read_baseos_release_key("BASEOS_PANEL_ROTATION_CCW", rot, sizeof(rot), "0");
 	if (read_file_text("/proc/device-tree/model", dt_model, sizeof(dt_model)) < 0)
 		snprintf(dt_model, sizeof(dt_model), "unknown");
-	if (read_file_text("/sys/class/disp/disp/attr/sys", disp_sys, sizeof(disp_sys)) < 0)
-		snprintf(disp_sys, sizeof(disp_sys), "unavailable");
 
 	time_t now = time(NULL);
 	struct tm tm_now;
@@ -940,6 +1064,7 @@ int main(int argc, char **argv)
 	atexit(restore_safety);
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
+	signal(SIGHUP, on_signal);
 
 	int use_stdin = isatty(STDIN_FILENO);
 	if (use_stdin && tcgetattr(STDIN_FILENO, &g_orig_termios) == 0) {
@@ -951,6 +1076,11 @@ int main(int argc, char **argv)
 			g_have_termios = 1;
 	}
 
+	/* Take exclusive input grab and pause running frontend BEFORE drawing. */
+	open_and_grab_inputs();
+	if (use_fb)
+		pause_frontends();
+
 	char rot_str[16];
 	read_baseos_release_key("BASEOS_PANEL_ROTATION_CCW", rot_str, sizeof(rot_str), "0");
 	struct fb_ctx fb;
@@ -959,12 +1089,29 @@ int main(int argc, char **argv)
 	if (use_fb)
 		(void)fb_open_ctx(&fb, atoi(rot_str));
 
-	int in_fds[MAX_INPUT_FDS];
-	int nfds = open_input_fds(in_fds, MAX_INPUT_FDS);
-
-	/* Unlock exploration envelope for the session. */
+	/* Reset to stock first (in case a frontend set a custom rate) and show intro. */
 	g_armed = 1;
-	if (write_sysfs_uint("allow_unsafe", 1) < 0) {
+	(void)write_sysfs_uint("reset", 1);
+	read_panel_info(&stock);
+
+	if (fb.backbuf) {
+		fb_render_intro(&fb, &stock);
+		printf("Panel calibrator ready (stock %u.%03u Hz). Press [A] on device or [y/Enter] here to start, [MENU/q] to exit.\n",
+		       stock.stock_mhz / 1000, stock.stock_mhz % 1000);
+		fflush(stdout);
+		drain_inputs(use_stdin);
+		while (!g_abort) {
+			int d = poll_decision(use_stdin, 50);
+			if (d == 'A')
+				break;
+			if (d == 'Q') {
+				g_abort = 1;
+				break;
+			}
+		}
+	}
+
+	if (!g_abort && write_sysfs_uint("allow_unsafe", 1) < 0) {
 		fprintf(stderr, "baseos-refresh-calibrate: cannot unlock allow_unsafe\n");
 		fb_close_ctx(&fb);
 		return 1;
@@ -976,7 +1123,7 @@ int main(int argc, char **argv)
 	unsigned lower_clean = stock.stock_mhz, lower_fail = 0;
 
 	/* Phase 1: Binary search upper limit [stock .. upper_max]. */
-	if (do_upper && upper_max_mhz > stock.stock_mhz + step_mhz) {
+	if (!g_abort && do_upper && upper_max_mhz > stock.stock_mhz + step_mhz) {
 		unsigned lo = stock.stock_mhz;
 		unsigned hi = upper_max_mhz;
 		int step = 1;
@@ -985,7 +1132,7 @@ int main(int argc, char **argv)
 			unsigned mid = round_to_step((lo + hi) / 2U, step_mhz);
 			if (mid <= lo || mid >= hi)
 				break;
-			int res = run_trial(&fb, in_fds, nfds, use_stdin, "UPPER",
+			int res = run_trial(&fb, use_stdin, "UPPER",
 					    step++, mid, timeout_ms, &trials[ntrials]);
 			ntrials++;
 			if (res == -2)
@@ -1011,7 +1158,7 @@ int main(int argc, char **argv)
 			unsigned mid = round_to_step((lo + hi) / 2U, step_mhz);
 			if (mid <= lo || mid >= hi)
 				break;
-			int res = run_trial(&fb, in_fds, nfds, use_stdin, "LOWER",
+			int res = run_trial(&fb, use_stdin, "LOWER",
 					    step++, mid, timeout_ms, &trials[ntrials]);
 			ntrials++;
 			if (res == -2)
@@ -1027,8 +1174,6 @@ int main(int argc, char **argv)
 		}
 	}
 
-	restore_safety();
-
 	char saved_json[256] = "";
 	if (ntrials > 0) {
 		save_reports(out_dir, &stock, lower_clean, lower_fail,
@@ -1043,7 +1188,7 @@ int main(int argc, char **argv)
 		if (saved_json[0])
 			printf("Saved:       %s\n", saved_json);
 
-		if (fb.map) {
+		if (fb.backbuf) {
 			char s1[96], s2[96], s3[160];
 			snprintf(s1, sizeof(s1), "CLEAN RANGE: %u.%02u - %u.%02u HZ",
 				 lower_clean / 1000, (lower_clean % 1000) / 10,
@@ -1052,17 +1197,16 @@ int main(int argc, char **argv)
 				 stock.stock_mhz / 1000, (stock.stock_mhz % 1000) / 10, ntrials);
 			snprintf(s3, sizeof(s3), "SAVED: %s", saved_json[0] ? saved_json : "NONE");
 			fb_render_message(&fb, "CALIBRATION SAVED", s1, s2, s3, "PRESS ANY BUTTON TO EXIT");
-			drain_inputs(in_fds, nfds, use_stdin);
+			drain_inputs(use_stdin);
 			double wait_end = now_sec() + 8.0;
 			while (now_sec() < wait_end) {
-				if (poll_decision(in_fds, nfds, use_stdin, 100) != 0)
+				if (poll_decision(use_stdin, 100) != 0)
 					break;
 			}
 		}
 	}
 
-	for (int i = 0; i < nfds; i++)
-		close(in_fds[i]);
 	fb_close_ctx(&fb);
+	restore_safety();
 	return g_abort ? 130 : 0;
 }

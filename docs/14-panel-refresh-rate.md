@@ -91,14 +91,17 @@ visually on real hardware.
 Run `baseos-refresh calibrate` (or `/usr/sbin/baseos-refresh-calibrate`) on the
 device or over SSH/ADB:
 
-- Renders moving motion bars, a 2x2 pixel checkerboard, an RGBW gradient strip,
-  and an edge border directly to `/dev/fb0` (orientation-aware via
-  `BASEOS_PANEL_ROTATION_CCW`).
+- Takes an exclusive `EVIOCGRAB` on all `/dev/input/event*` devices and pauses
+  any running frontend (`SIGSTOP`, automatically resumed with `SIGCONT` on exit)
+  so button presses never leak and nothing competes for `/dev/fb0`.
+- Renders a calm, double-buffered visual test to `/dev/fb0` (orientation-aware
+  via `BASEOS_PANEL_ROTATION_CCW`): a single smoothly gliding white bar on a
+  dark track plus a solid 50% gray patch with crisp white text.
 - Arms the kernel `revert_ms` dead-man timer (default `7 s`) before every step
   so a blank or garbled panel always snaps back to stock automatically.
 - Binary-searches both upper (`stock..120 Hz`) and lower (`30 Hz..stock`)
-  limits to `0.5 Hz` precision using handheld buttons (`A`=clean, `B`=glitch,
-  `MENU/START`=abort) or terminal keys (`y`/`n`/`q`).
+  limits to `0.5 Hz` precision using handheld buttons (`A`=clean, `B`=broken,
+  `MENU/START`=exit) or terminal keys (`y`/`n`/`q`).
 - Saves both a machine-readable JSON file and a human-readable text summary to
   `/mnt/sdcard/baseos-panel-limits-<target>-<timestamp>.{json,txt}` containing
   device/panel registers and every trial result so users can share their
