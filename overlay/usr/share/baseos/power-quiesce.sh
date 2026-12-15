@@ -12,7 +12,7 @@ POWER_DELAY=0
 power_parse_args() {
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			-f) POWER_FORCE=1 ;;
+			-f|-fn|-nf) POWER_FORCE=1 ;;
 			-n) ;; # BusyBox sync-skip flag; we still sync unless forced
 			-d)
 				shift
@@ -118,9 +118,9 @@ power_quiesce() {
 	if [ -e "$storage_file" ]; then
 		if [ -w "$udc_file" ] && printf '\n' > "$udc_file" 2>/dev/null; then
 			sleep 0.1 2>/dev/null || :
-			udc_now=
-			IFS= read -r udc_now < "$udc_file" 2>/dev/null || :
-			[ -n "$udc_now" ] || rm -f "$storage_file" 2>/dev/null || :
+			if [ -r "$udc_file" ] && udc_now="$(cat "$udc_file" 2>/dev/null)"; then
+				[ -n "$udc_now" ] || rm -f "$storage_file" 2>/dev/null || :
+			fi
 		fi
 	fi
 

@@ -203,31 +203,43 @@ static bool regs_match_stock(const struct panel_reg_snapshot *cur)
 	       cur->tcon_b2 == g_stock_regs.tcon_b2;
 }
 
-static void write_stock_pll_direct(void)
+static void write_stock_pll_direct(bool preserve_enable)
 {
-	u32 cur_n = ((ccu_read(REG_PLL_V0_CTRL) >> 8) & 0xffU) + 1U;
-	bool need_relock = (cur_n != g_stock_timing.pll_n);
+	u32 cur_ctrl = ccu_read(REG_PLL_V0_CTRL);
+	u32 target_ctrl = g_stock_regs.pll_ctrl;
+	u32 cur_n = ((cur_ctrl >> 8) & 0xffU) + 1U;
+	bool need_relock;
+
+	if (preserve_enable && !(cur_ctrl & BIT(31)))
+		target_ctrl &= ~BIT(31);
+
+	if (cur_ctrl == target_ctrl &&
+	    ccu_read(REG_PLL_V0_PAT0) == g_stock_regs.pll_pat0 &&
+	    ccu_read(REG_PLL_V0_PAT1) == g_stock_regs.pll_pat1)
+		return;
+
+	need_relock = (target_ctrl & BIT(31)) && (cur_n != g_stock_timing.pll_n);
 
 	ccu_write(REG_PLL_V0_PAT1, g_stock_regs.pll_pat1);
 	ccu_write(REG_PLL_V0_PAT0, g_stock_regs.pll_pat0);
 	if (need_relock) {
 		int i;
 
-		ccu_write(REG_PLL_V0_CTRL, g_stock_regs.pll_ctrl | PLL_LOCK_EN_BIT);
+		ccu_write(REG_PLL_V0_CTRL, target_ctrl | PLL_LOCK_EN_BIT);
 		for (i = 0; i < 2500; i++) {
 			if (ccu_read(REG_PLL_V0_CTRL) & PLL_LOCK_BIT)
 				break;
 			udelay(2);
 		}
 	}
-	ccu_write(REG_PLL_V0_CTRL, g_stock_regs.pll_ctrl);
+	ccu_write(REG_PLL_V0_CTRL, target_ctrl);
 }
 
 static void write_stock_all_direct(void)
 {
 	tcon_write(REG_TCON0_BASIC2, g_stock_regs.tcon_b2);
 	tcon_write(REG_TCON0_DCLK, g_stock_regs.tcon_dclk);
-	write_stock_pll_direct();
+	write_stock_pll_direct(false);
 }
 
 static int apply_regs_locked(u32 pll_n, u32 div, u32 vt,
@@ -327,8 +339,8 @@ static int restore_stock_locked(void)
 	ctl = tcon_read(REG_TCON0_CTL);
 	if (!(ctl & BIT(31))) {
 		/* LCD controller is disabled (blanked or HDMI active): restore
-		 * PLL_VIDEO0 directly so sunxi disp2 wakes back to stock rate. */
-		write_stock_pll_direct();
+		 * stock PLL_VIDEO0 N/SDM without re-enabling a gated PLL. */
+		write_stock_pll_direct(true);
 		return 0;
 	}
 

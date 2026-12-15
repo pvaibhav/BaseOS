@@ -116,7 +116,7 @@ AXP_EXIT=0 run baseos-poweroff
 [ ! -e "$TMP/storage" ] || fail "storage marker not cleared after UDC unbind"
 [ -z "$(cat "$TMP/udc")" ] || fail "UDC not unbound before poweroff"
 
-# Failed UDC unbind keeps storage marker so axp-off refuses an unsafe power cut.
+# Failed UDC unbind or unreadable UDC readback keeps storage marker.
 reset
 echo /dev/mmcblk0p7 > "$TMP/storage"
 echo 5100000.udc-controller > "$TMP/udc"
@@ -124,6 +124,20 @@ chmod 444 "$TMP/udc"
 AXP_EXIT=0 run baseos-poweroff
 chmod 644 "$TMP/udc"
 [ -e "$TMP/storage" ] || fail "storage marker was removed despite failed UDC unbind"
+
+reset
+echo /dev/mmcblk0p7 > "$TMP/storage"
+echo 5100000.udc-controller > "$TMP/udc"
+chmod 222 "$TMP/udc"
+AXP_EXIT=0 run baseos-poweroff
+chmod 644 "$TMP/udc"
+[ -e "$TMP/storage" ] || fail "storage marker was removed despite unreadable UDC"
+
+# Combined BusyBox flags like -nf are accepted as forced shutdown.
+reset
+AXP_EXIT=1 run baseos-poweroff -nf
+! grep -qx 'swapoff -a' "$TMP/log" || fail "poweroff -nf should skip swapoff"
+grep -qx 'axp-off --now' "$TMP/log" || fail "poweroff -nf should still try axp-off --now"
 
 # Help and invalid options never touch markers or shut down.
 reset
