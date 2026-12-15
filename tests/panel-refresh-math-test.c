@@ -47,10 +47,9 @@ int main(void)
 			return 1;
 		}
 
-		/* Safe targets must succeed without relock and within 2 mHz. */
-		for (size_t j = 0; j < sizeof(safe_targets) / sizeof(safe_targets[0]); j++) {
-			u32 tgt = safe_targets[j];
-			if (tgt > safe_max) continue;
+		/* Exhaustively verify EVERY integer mHz in [safe_min_mhz .. safe_max_mhz]
+		 * solves cleanly without relock and within 2 mHz. */
+		for (u32 tgt = H700_SAFE_MIN_MHZ; tgt <= safe_max; tgt++) {
 			if (h700_solve_refresh(&m->stock, tgt, false, &sol) != 0) {
 				fprintf(stderr, "FAIL %s safe target %u rejected\n", m->name, tgt);
 				return 1;
@@ -68,6 +67,7 @@ int main(void)
 				return 1;
 			}
 		}
+		(void)safe_targets;
 
 		/* Out-of-safe-bounds must be rejected when allow_unsafe=false. */
 		assert(h700_solve_refresh(&m->stock, 47999, false, &sol) < 0);

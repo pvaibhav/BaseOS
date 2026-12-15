@@ -9,10 +9,10 @@ BUSYBOX="${BASEOS_BUSYBOX:-/usr/bin/busybox}"
 AXP_OFF="${BASEOS_AXP_OFF:-/usr/sbin/axp-off}"
 QUIESCE="${BASEOS_POWER_QUIESCE:-/usr/share/baseos/power-quiesce.sh}"
 
-: > "$MARKER"
 # shellcheck source=overlay/usr/share/baseos/power-quiesce.sh
 . "$QUIESCE"
 power_parse_args "$@"
+: > "$MARKER"
 power_quiesce
 
 if [ -x "$AXP_OFF" ]; then

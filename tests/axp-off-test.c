@@ -53,8 +53,8 @@ static void no_sync(void);
 static int rw[3], writes, reads, remounts, sleeps, nanosleeps, syncs;
 static int fail_mount, short_read, supported, usb_storage, swapping, empty_table;
 static int ineffective_mount, write_error;
-static unsigned char reg_value, written;
-static unsigned char write_regs[16], write_vals[16];
+static unsigned char reg_value, pwroff_en_value, irq_en_values[5], written;
+static unsigned char write_regs[32], write_vals[32];
 static const char *const points[] = { "/", "/data", "/mnt/sdcard" };
 
 static int adapter_ioctl(int fd, unsigned long request, ...)
@@ -71,10 +71,18 @@ static int adapter_ioctl(int fd, unsigned long request, ...)
 		struct i2c_rdwr_ioctl_data *t = va_arg(args, void *);
 		assert(t->nmsgs == 2);
 		assert(t->msgs[0].addr == 0x34 && t->msgs[0].flags == 0);
-		assert(t->msgs[0].len == 1 && t->msgs[0].buf[0] == 0x27);
+		assert(t->msgs[0].len == 1);
+		unsigned char reg = t->msgs[0].buf[0];
 		assert(t->msgs[1].addr == 0x34 && t->msgs[1].flags == I2C_M_RD);
 		assert(t->msgs[1].len == 1);
-		t->msgs[1].buf[0] = reg_value;
+		if (reg == 0x27)
+			t->msgs[1].buf[0] = reg_value;
+		else if (reg == 0x22)
+			t->msgs[1].buf[0] = pwroff_en_value;
+		else if (reg >= 0x40 && reg <= 0x44)
+			t->msgs[1].buf[0] = irq_en_values[reg - 0x40];
+		else
+			assert(!"unexpected I2C register read");
 		reads++;
 		va_end(args);
 		return short_read ? 1 : 2;
@@ -95,7 +103,7 @@ static ssize_t device_write(int fd, const void *buf, size_t count)
 	assert(fd == 1000 && count == 2); /* No separate register-select write. */
 	const unsigned char *bytes = buf;
 	assert(!rw[0] && !rw[1] && !rw[2]);
-	assert(writes < 16);
+	assert(writes < 32);
 	write_regs[writes] = bytes[0];
 	write_vals[writes] = bytes[1];
 	if (bytes[0] == 0x27)
@@ -188,6 +196,9 @@ static void reset(void)
 	fail_mount = -1;
 	supported = 1;
 	reg_value = 0x08;
+	pwroff_en_value = 0x15; /* Bit 0 set + unrelated bit 2 + bit 4 preserved by RMW */
+	for (int i = 0; i < 5; i++)
+		irq_en_values[i] = (unsigned char)(0xA0 + i);
 	written = 0;
 	memset(write_regs, 0, sizeof write_regs);
 	memset(write_vals, 0, sizeof write_vals);
@@ -195,14 +206,19 @@ static void reset(void)
 
 static void assert_poweroff_sequence(void)
 {
-	/* 5 IRQ mask + 5 IRQ clear + PWROFF_EN(0x22) + SOFT_PWROFF(0x27) = 12 writes */
-	assert(writes == 12);
+	/* 5 IRQ mask + 5 IRQ clear + PWROFF_EN(0x22) + SOFT_PWROFF(0x27) = 12 writes,
+	 * followed by 1 PWROFF_EN restore + 5 IRQ enable restores when the emulated
+	 * PMIC leaves the process alive after sleep(5) = 18 writes total. */
+	assert(writes == 18);
 	for (int i = 0; i < 5; i++) {
 		assert(write_regs[i] == (unsigned char)(0x40 + i) && write_vals[i] == 0x00);
 		assert(write_regs[5 + i] == (unsigned char)(0x48 + i) && write_vals[5 + i] == 0xFF);
 	}
-	assert(write_regs[10] == 0x22 && write_vals[10] == 0x0A);
+	assert(write_regs[10] == 0x22 && write_vals[10] == (unsigned char)((pwroff_en_value & ~0x01u) | 0x0Au));
 	assert(write_regs[11] == 0x27 && write_vals[11] == 0x01);
+	assert(write_regs[12] == 0x22 && write_vals[12] == pwroff_en_value);
+	for (int i = 0; i < 5; i++)
+		assert(write_regs[13 + i] == (unsigned char)(0x40 + i) && write_vals[13 + i] == irq_en_values[i]);
 	assert(written == 0x01 && nanosleeps == 1 && sleeps == 1);
 }
 
@@ -270,6 +286,6 @@ int main(void)
 	reset(); ineffective_mount = 1;
 	assert(run(1) == 1 && writes == 0 && remounts == 3);
 	reset(); write_error = 1;
-	assert(run(1) == 1 && writes == 12 && sleeps == 1);
+	assert(run(1) == 1 && writes == 18 && sleeps == 1);
 	return 0;
 }

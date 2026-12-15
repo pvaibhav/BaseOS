@@ -7,10 +7,10 @@ MARKER="${BASEOS_POWEROFF_MARKER:-/run/poweroff-requested}"
 BUSYBOX="${BASEOS_BUSYBOX:-/usr/bin/busybox}"
 QUIESCE="${BASEOS_POWER_QUIESCE:-/usr/share/baseos/power-quiesce.sh}"
 
-rm -f "$MARKER"
 # shellcheck source=overlay/usr/share/baseos/power-quiesce.sh
 . "$QUIESCE"
 power_parse_args "$@"
+rm -f "$MARKER"
 power_quiesce
 
 exec "$BUSYBOX" reboot -f

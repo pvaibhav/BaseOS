@@ -203,6 +203,33 @@ static bool regs_match_stock(const struct panel_reg_snapshot *cur)
 	       cur->tcon_b2 == g_stock_regs.tcon_b2;
 }
 
+static void write_stock_pll_direct(void)
+{
+	u32 cur_n = ((ccu_read(REG_PLL_V0_CTRL) >> 8) & 0xffU) + 1U;
+	bool need_relock = (cur_n != g_stock_timing.pll_n);
+
+	ccu_write(REG_PLL_V0_PAT1, g_stock_regs.pll_pat1);
+	ccu_write(REG_PLL_V0_PAT0, g_stock_regs.pll_pat0);
+	if (need_relock) {
+		int i;
+
+		ccu_write(REG_PLL_V0_CTRL, g_stock_regs.pll_ctrl | PLL_LOCK_EN_BIT);
+		for (i = 0; i < 2500; i++) {
+			if (ccu_read(REG_PLL_V0_CTRL) & PLL_LOCK_BIT)
+				break;
+			udelay(2);
+		}
+	}
+	ccu_write(REG_PLL_V0_CTRL, g_stock_regs.pll_ctrl);
+}
+
+static void write_stock_all_direct(void)
+{
+	tcon_write(REG_TCON0_BASIC2, g_stock_regs.tcon_b2);
+	tcon_write(REG_TCON0_DCLK, g_stock_regs.tcon_dclk);
+	write_stock_pll_direct();
+}
+
 static int apply_regs_locked(u32 pll_n, u32 div, u32 vt,
 			     u32 sdm_en, u32 wave_bot, bool exact_stock)
 {
@@ -211,7 +238,7 @@ static int apply_regs_locked(u32 pll_n, u32 div, u32 vt,
 	u32 cur_n, new_ctrl, new_pat0, new_dclk, new_b2;
 	unsigned long flags;
 	bool need_relock;
-	int ret;
+	int ret, retries = 2;
 
 	if (!lcd_is_active())
 		return -EBUSY;
@@ -239,34 +266,52 @@ static int apply_regs_locked(u32 pll_n, u32 div, u32 vt,
 		need_relock = (cur_n != pll_n);
 	}
 
-	/* Synchronize to scanline-1 wrap so TCON0 latches cleanly between frames. */
-	ret = wait_scanline_wrap(cur_t.vt);
-	if (ret < 0)
-		return ret;
+	/* Synchronize to scanline-1 wrap so TCON0 latches cleanly between frames.
+	 * Recheck the line once inside irqsave in case preemption pushed us past
+	 * vertical blanking. */
+	for (;;) {
+		ret = wait_scanline_wrap(cur_t.vt);
+		if (ret < 0)
+			return ret;
 
-	local_irq_save(flags);
-	if (new_b2 != cur_r.tcon_b2)
-		tcon_write(REG_TCON0_BASIC2, new_b2);
-	if (new_dclk != cur_r.tcon_dclk)
-		tcon_write(REG_TCON0_DCLK, new_dclk);
-	if (exact_stock)
-		ccu_write(REG_PLL_V0_PAT1, g_stock_regs.pll_pat1);
-	ccu_write(REG_PLL_V0_PAT0, new_pat0);
-	if (need_relock)
-		ccu_write(REG_PLL_V0_CTRL, new_ctrl | PLL_LOCK_EN_BIT);
-	else
-		ccu_write(REG_PLL_V0_CTRL, new_ctrl);
-	local_irq_restore(flags);
+		local_irq_save(flags);
+		if (read_cur_line() > 16U && retries-- > 0) {
+			local_irq_restore(flags);
+			continue;
+		}
+		if (new_b2 != cur_r.tcon_b2)
+			tcon_write(REG_TCON0_BASIC2, new_b2);
+		if (new_dclk != cur_r.tcon_dclk)
+			tcon_write(REG_TCON0_DCLK, new_dclk);
+		if (exact_stock)
+			ccu_write(REG_PLL_V0_PAT1, g_stock_regs.pll_pat1);
+		ccu_write(REG_PLL_V0_PAT0, new_pat0);
+		if (need_relock)
+			ccu_write(REG_PLL_V0_CTRL, new_ctrl | PLL_LOCK_EN_BIT);
+		else
+			ccu_write(REG_PLL_V0_CTRL, new_ctrl);
+		local_irq_restore(flags);
+		break;
+	}
 
 	if (need_relock) {
 		int i;
+		bool locked = false;
 
 		for (i = 0; i < 2500; i++) {
-			if (ccu_read(REG_PLL_V0_CTRL) & PLL_LOCK_BIT)
+			if (ccu_read(REG_PLL_V0_CTRL) & PLL_LOCK_BIT) {
+				locked = true;
 				break;
+			}
 			udelay(2);
 		}
 		ccu_write(REG_PLL_V0_CTRL, new_ctrl);
+		if (!locked && !exact_stock) {
+			pr_warn("h700_panel_refresh: PLL lock timeout (N=%u), rolling back to stock\n",
+				pll_n);
+			write_stock_all_direct();
+			return -EIO;
+		}
 	}
 
 	return 0;
@@ -274,13 +319,31 @@ static int apply_regs_locked(u32 pll_n, u32 div, u32 vt,
 
 static int restore_stock_locked(void)
 {
+	u32 ctl;
+
 	if (!g_stock_valid)
 		return 0;
-	if (!lcd_is_active())
+
+	ctl = tcon_read(REG_TCON0_CTL);
+	if (!(ctl & BIT(31))) {
+		/* LCD controller is disabled (blanked or HDMI active): restore
+		 * PLL_VIDEO0 directly so sunxi disp2 wakes back to stock rate. */
+		write_stock_pll_direct();
 		return 0;
-	return apply_regs_locked(g_stock_timing.pll_n, g_stock_timing.div,
-				 g_stock_timing.vt, g_stock_timing.sdm_en,
-				 g_stock_timing.wave_bot, true);
+	}
+
+	if (lcd_is_active()) {
+		if (apply_regs_locked(g_stock_timing.pll_n, g_stock_timing.div,
+				      g_stock_timing.vt, g_stock_timing.sdm_en,
+				      g_stock_timing.wave_bot, true) == 0)
+			return 0;
+	}
+
+	/* TCON0 is enabled but scanline stalled (e.g. failed unsafe clock):
+	 * force stock registers directly without waiting for scanline wrap. */
+	pr_warn("h700_panel_refresh: scanline stalled during restore, forcing stock registers\n");
+	write_stock_all_direct();
+	return 0;
 }
 
 static void panel_revert_work_fn(struct work_struct *work)
@@ -297,7 +360,7 @@ static void panel_revert_work_fn(struct work_struct *work)
 static int panel_pm_notify(struct notifier_block *nb, unsigned long action,
 			   void *data)
 {
-	if (action == PM_SUSPEND_PREPARE) {
+	if (action == PM_SUSPEND_PREPARE || action == PM_POST_SUSPEND) {
 		cancel_delayed_work_sync(&g_revert_work);
 		mutex_lock(&g_panel_lock);
 		g_revert_ms = 0;
@@ -689,12 +752,13 @@ err_unmap:
 static void __exit h700_panel_refresh_exit(void)
 {
 	unregister_pm_notifier(&g_pm_nb);
-	cancel_delayed_work_sync(&g_revert_work);
 	if (g_kobj) {
 		sysfs_remove_group(g_kobj, &panel_attr_group);
 		kobject_put(g_kobj);
 		g_kobj = NULL;
 	}
+	/* Cancel work AFTER sysfs removal so no concurrent store can re-arm it. */
+	cancel_delayed_work_sync(&g_revert_work);
 	mutex_lock(&g_panel_lock);
 	g_revert_ms = 0;
 	restore_stock_locked();

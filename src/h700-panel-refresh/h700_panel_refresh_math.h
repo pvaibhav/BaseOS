@@ -214,6 +214,19 @@ static inline int h700_solve_refresh(const struct h700_panel_timing *stock,
 						   H700_PLL_NUM_SCALE);
 			u64 n_base = (u64)stock->pll_n << H700_SDM_SHIFT;
 
+			/* Rounding on probe may have picked a VT whose true rate is up to
+			 * 0.5 mHz above target_mhz (giving n_fixed < n_base); step VT up by
+			 * 1 line so SDM wave_bot lands cleanly in [0, H700_SDM_MAX_WB]. */
+			if (n_fixed < n_base && vt < H700_VT_MAX) {
+				vt++;
+				den = (u64)stock->pll_m0 * (u64)stock->pll_m1 *
+				      (u64)stock->div * (u64)stock->ht * (u64)vt *
+				      H700_SDM_DEN_SCALE;
+				n_fixed = h700_div_u64((u64)target_mhz * den +
+						       (H700_PLL_NUM_SCALE / 2ULL),
+						       H700_PLL_NUM_SCALE);
+			}
+
 			if (n_fixed >= n_base && n_fixed <= n_base + H700_SDM_MAX_WB) {
 				struct h700_panel_timing res = *stock;
 				u32 wb = (u32)(n_fixed - n_base);

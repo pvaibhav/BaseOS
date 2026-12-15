@@ -64,7 +64,7 @@ run() {
 	BASEOS_SWAPOFF="$TMP/swapoff" \
 	BASEOS_MOUNT="$TMP/mount" \
 	BASEOS_UMOUNT="$TMP/umount" \
-	BASEOS_PROC_MOUNTS="$TMP/mounts" \
+	BASEOS_PROC_MOUNTS="${BASEOS_PROC_MOUNTS:-$TMP/mounts}" \
 	BASEOS_SBIN="$SBIN" \
 	BASEOS_POWEROFF_MARKER="$TMP/marker" \
 	BASEOS_SHUTDOWN_GUARD="$TMP/guard" \
@@ -85,11 +85,28 @@ grep -qx 'mount -o remount,ro /data' "$TMP/log" || fail "poweroff did not remoun
 grep -qx 'axp-off --now' "$TMP/log" || fail "poweroff did not invoke axp-off --now"
 grep -qx 'busybox poweroff -f' "$TMP/log" || fail "poweroff did not fall through to busybox poweroff -f after stub axp-off returned"
 
-# Busy /mnt/sdcard falls back to lazy umount so axp-off still runs cleanly.
+# Busy /mnt/sdcard tries normal umount (never lazy umount -l, which would hide a
+# still-writable mount from axp-off's read-only guard).
 reset
 MOUNT_FAIL=/mnt/sdcard AXP_EXIT=0 run baseos-poweroff
-grep -qx 'umount -l /mnt/sdcard' "$TMP/log" || fail "busy /mnt/sdcard did not detach"
-grep -qx 'axp-off --now' "$TMP/log" || fail "poweroff skipped axp-off after detach"
+grep -qx 'umount /mnt/sdcard' "$TMP/log" || fail "busy /mnt/sdcard did not attempt normal umount"
+! grep -qx 'umount -l /mnt/sdcard' "$TMP/log" || fail "busy /mnt/sdcard must never use lazy umount -l"
+grep -qx 'axp-off --now' "$TMP/log" || fail "poweroff skipped axp-off"
+
+# Nested submounts and non-/usr/lib loop mounts unmount in reverse order before /mnt/sdcard.
+reset
+cat > "$TMP/mounts-nested" <<'EOF'
+/dev/root / ext4 ro,relatime 0 0
+/dev/loop0 /usr/lib squashfs ro,relatime 0 0
+/dev/mmcblk0p6 /data ext4 rw,noatime 0 0
+/dev/mmcblk0p7 /mnt/sdcard vfat rw,noatime 0 0
+/dev/loop1 /tmp/pm-runtime squashfs ro,relatime 0 0
+/dev/loop2 /mnt/sdcard/ports/sub squashfs ro,relatime 0 0
+EOF
+BASEOS_PROC_MOUNTS="$TMP/mounts-nested" AXP_EXIT=0 run baseos-poweroff
+! grep -qx 'umount /usr/lib' "$TMP/log" || fail "must never unmount /usr/lib"
+grep -qx 'umount /mnt/sdcard/ports/sub' "$TMP/log" || fail "nested submount not unmounted"
+grep -qx 'umount /tmp/pm-runtime' "$TMP/log" || fail "loop mount not unmounted"
 
 # USB mass-storage mode unbinds UDC and removes marker before axp-off.
 reset
@@ -98,6 +115,32 @@ echo 5100000.udc-controller > "$TMP/udc"
 AXP_EXIT=0 run baseos-poweroff
 [ ! -e "$TMP/storage" ] || fail "storage marker not cleared after UDC unbind"
 [ -z "$(cat "$TMP/udc")" ] || fail "UDC not unbound before poweroff"
+
+# Failed UDC unbind keeps storage marker so axp-off refuses an unsafe power cut.
+reset
+echo /dev/mmcblk0p7 > "$TMP/storage"
+echo 5100000.udc-controller > "$TMP/udc"
+chmod 444 "$TMP/udc"
+AXP_EXIT=0 run baseos-poweroff
+chmod 644 "$TMP/udc"
+[ -e "$TMP/storage" ] || fail "storage marker was removed despite failed UDC unbind"
+
+# Help and invalid options never touch markers or shut down.
+reset
+run baseos-poweroff --help 2>/dev/null
+[ ! -e "$TMP/marker" ] || fail "poweroff --help created marker"
+[ ! -s "$TMP/log" ] || fail "poweroff --help executed shutdown actions"
+
+reset; : > "$TMP/marker"
+run baseos-reboot --help 2>/dev/null
+[ -e "$TMP/marker" ] || fail "reboot --help removed marker"
+[ ! -s "$TMP/log" ] || fail "reboot --help executed reboot actions"
+
+reset
+if run baseos-reboot --bogus 2>/dev/null; then
+	fail "reboot --bogus should fail with non-zero exit"
+fi
+[ ! -s "$TMP/log" ] || fail "reboot --bogus executed reboot actions"
 
 # Forced -f skips swapoff/remount and goes straight to sync + axp-off / poweroff -f.
 reset

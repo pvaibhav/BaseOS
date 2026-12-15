@@ -468,8 +468,13 @@ int main(int argc, char **argv) {
 	while (!g_stop) {
 		ssize_t n = recv(rx, buf, sizeof(buf) - 1, 0);
 		if (n <= 0) {
-			if (errno == EINTR)
+			if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
 				continue;
+			if (n < 0 && errno == ENOBUFS) {
+				/* Kernel uevent queue overflowed; reconcile DB from sysfs and keep running. */
+				scan_existing_inputs();
+				continue;
+			}
 			break;
 		}
 		buf[n] = '\0';

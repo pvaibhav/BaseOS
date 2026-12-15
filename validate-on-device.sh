@@ -106,15 +106,15 @@ fi
 
 echo "=== frontend ==="
 chk "SD card mounted (/mnt/sdcard)"    "mountpoint -q /mnt/sdcard"
-if [ -f /mnt/sdcard/System/slot ]; then
+if [ -f /mnt/sdcard/System/frontend ] || [ -f /mnt/sdcard/System/launch_frontend.sh ]; then
+	chk "custom frontend session active"   "test -f /run/boot-frontend-exec"
+elif [ -f /mnt/sdcard/System/slot ]; then
 	chk "Slot frontend running"            "ps | grep -q '[S]ystem/slot'"
 elif [ -f /mnt/sdcard/.system/h700/paks/MinUI.pak/launch.sh ]; then
 	chk "nextui.elf running"               "pidof nextui.elf"
 	chk "keymon running"                   "pidof keymon.elf"
 elif [ -f /mnt/SDCARD/spruce/scripts/runtime.sh ]; then
 	chk "spruceOS runtime active"          "ps | grep -q '[s]pruce'"
-elif [ -f /mnt/sdcard/System/frontend ] || [ -f /mnt/sdcard/System/launch_frontend.sh ]; then
-	chk "custom frontend session active"   "test -f /run/boot-frontend-exec"
 else
 	echo "  (no frontend installed on /mnt/sdcard)"
 fi

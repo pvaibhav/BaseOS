@@ -752,7 +752,7 @@ static void open_and_grab_inputs(void)
 	while ((de = readdir(d)) != NULL && g_nfds < MAX_INPUT_FDS) {
 		if (strncmp(de->d_name, "event", 5) != 0)
 			continue;
-		char path[128];
+		char path[280];
 		snprintf(path, sizeof(path), "/dev/input/%s", de->d_name);
 		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd >= 0) {
@@ -933,6 +933,7 @@ static int run_trial(struct fb_ctx *fb, int use_stdin,
 	(void)write_sysfs_uint("reset", 1);
 
 	if (g_abort || decision == 'Q') {
+		g_abort = 1;
 		snprintf(rec->verdict, sizeof(rec->verdict), "aborted");
 		return -2;
 	}
@@ -959,12 +960,13 @@ static int run_trial(struct fb_ctx *fb, int use_stdin,
 	return 0;
 }
 
-static void save_reports(const char *out_dir, const struct panel_info *stock,
-			 unsigned lower_clean, unsigned lower_fail,
-			 unsigned upper_clean, unsigned upper_fail,
-			 const struct trial_record *trials, int ntrials,
-			 char *saved_json, size_t saved_json_len)
+static int save_reports(const char *out_dir, const struct panel_info *stock,
+			unsigned lower_clean, unsigned lower_fail,
+			unsigned upper_clean, unsigned upper_fail,
+			const struct trial_record *trials, int ntrials,
+			char *saved_json, size_t saved_json_len)
 {
+	int json_ok = 0, txt_ok = 0;
 	char version[64], build[64], target[64], device[64], model[64], rot[16];
 	char dt_model[128];
 
@@ -1036,8 +1038,11 @@ static void save_reports(const char *out_dir, const struct panel_info *stock,
 			fprintf(jf, "}%s\n", (i + 1 < ntrials) ? "," : "");
 		}
 		fprintf(jf, "  ]\n}\n");
-		fclose(jf);
-		snprintf(saved_json, saved_json_len, "%s", json_path);
+		int jerr = ferror(jf);
+		if (fclose(jf) == 0 && !jerr) {
+			json_ok = 1;
+			snprintf(saved_json, saved_json_len, "%s", json_path);
+		}
 	}
 
 	FILE *tf = fopen(txt_path, "w");
@@ -1064,9 +1069,12 @@ static void save_reports(const char *out_dir, const struct panel_info *stock,
 				r->measured_irq_hz, r->pclk_khz / 1000, (r->pclk_khz % 1000) / 10,
 				r->pll_n, r->dclk_div, r->vt, r->d_err, r->d_skip);
 		}
-		fclose(tf);
+		int terr = ferror(tf);
+		if (fclose(tf) == 0 && !terr)
+			txt_ok = 1;
 	}
 	sync();
+	return (json_ok && txt_ok) ? 0 : -1;
 }
 
 static void usage(void)
@@ -1135,9 +1143,16 @@ int main(int argc, char **argv)
 		fprintf(stderr, "baseos-refresh-calibrate: internal LCD is not active (HDMI or blanked)\n");
 		return 1;
 	}
-	g_pre_is_custom = (strcmp(pre.state, "custom") == 0);
-	g_pre_refresh_mhz = pre.refresh_mhz;
-	g_pre_allow_unsafe = pre.allow_unsafe;
+	/* Do not lock in an unconfirmed unsafe rate that had an active revert timer. */
+	if (pre.revert_ms != 0) {
+		g_pre_is_custom = 0;
+		g_pre_refresh_mhz = pre.stock_mhz;
+		g_pre_allow_unsafe = 0;
+	} else {
+		g_pre_is_custom = (strcmp(pre.state, "custom") == 0);
+		g_pre_refresh_mhz = pre.refresh_mhz;
+		g_pre_allow_unsafe = pre.allow_unsafe;
+	}
 
 	if (!out_dir) {
 		if (access("/mnt/sdcard", W_OK) == 0)
@@ -1152,8 +1167,14 @@ int main(int argc, char **argv)
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
 	signal(SIGHUP, on_signal);
+	/* Ignore SIGPIPE so a dropped SSH/ADB stdout pipe never kills us mid-SIGSTOP. */
+	signal(SIGPIPE, SIG_IGN);
 
 	int use_stdin = isatty(STDIN_FILENO);
+	if (!use_fb && !use_stdin) {
+		fprintf(stderr, "baseos-refresh-calibrate: --no-fb requires an interactive terminal\n");
+		return 1;
+	}
 	if (use_stdin && tcgetattr(STDIN_FILENO, &g_orig_termios) == 0) {
 		struct termios raw = g_orig_termios;
 		raw.c_lflag &= (tcflag_t)~(ICANON | ECHO);
@@ -1175,6 +1196,12 @@ int main(int argc, char **argv)
 	fb.fd = -1;
 	if (use_fb && fb_open_ctx(&fb, atoi(rot_str)) == 0)
 		g_active_fb = &fb;
+
+	if (!fb.backbuf && !use_stdin) {
+		fprintf(stderr, "baseos-refresh-calibrate: cannot open /dev/fb0 and stdin is not a tty\n");
+		restore_safety();
+		return 1;
+	}
 
 	/* Arm restoration and switch to stock for the intro screen. */
 	g_armed = 1;
@@ -1265,10 +1292,10 @@ int main(int argc, char **argv)
 	}
 
 	char saved_json[256] = "";
-	if (ntrials > 0) {
-		save_reports(out_dir, &stock, lower_clean, lower_fail,
-			     upper_clean, upper_fail, trials, ntrials,
-			     saved_json, sizeof(saved_json));
+	if (ntrials > 0 && !g_abort) {
+		int save_rc = save_reports(out_dir, &stock, lower_clean, lower_fail,
+					   upper_clean, upper_fail, trials, ntrials,
+					   saved_json, sizeof(saved_json));
 		printf("\n=== Calibration Complete ===\n");
 		printf("Stock:       %u.%02u Hz\n", stock.stock_mhz / 1000, (stock.stock_mhz % 1000) / 10);
 		printf("Lower clean: %u.%02u Hz (fail: %u.%02u Hz)\n",
@@ -1277,8 +1304,10 @@ int main(int argc, char **argv)
 		printf("Upper clean: %u.%02u Hz (fail: %u.%02u Hz)\n",
 		       upper_clean / 1000, (upper_clean % 1000) / 10,
 		       upper_fail / 1000, (upper_fail % 1000) / 10);
-		if (saved_json[0])
+		if (save_rc == 0 && saved_json[0])
 			printf("Saved:       %s\n", saved_json);
+		else
+			fprintf(stderr, "baseos-refresh-calibrate: failed to save report under %s\n", out_dir);
 
 		if (fb.backbuf) {
 			char s1[64], s2[64], s3[64], s4[64];
@@ -1287,10 +1316,15 @@ int main(int argc, char **argv)
 				 upper_clean / 1000, (upper_clean % 1000) / 10);
 			snprintf(s2, sizeof(s2), "STOCK: %u.%02u HZ (%d STEPS)",
 				 stock.stock_mhz / 1000, (stock.stock_mhz % 1000) / 10, ntrials);
-			const char *base = strrchr(saved_json, '/');
-			base = base ? base + 1 : saved_json;
-			snprintf(s3, sizeof(s3), "SAVED ON SD CARD:");
-			snprintf(s4, sizeof(s4), "%.44s", base[0] ? base : "NONE");
+			if (save_rc == 0 && saved_json[0]) {
+				const char *base = strrchr(saved_json, '/');
+				base = base ? base + 1 : saved_json;
+				snprintf(s3, sizeof(s3), "SAVED IN %.34s:", out_dir);
+				snprintf(s4, sizeof(s4), "%.44s", base);
+			} else {
+				snprintf(s3, sizeof(s3), "SAVE FAILED IN %.28s", out_dir);
+				snprintf(s4, sizeof(s4), "CHECK CARD SPACE / PERMS");
+			}
 			fb_render_summary(&fb, s1, s2, s3, s4);
 			drain_inputs(use_stdin);
 			double wait_end = now_sec() + 8.0;

@@ -111,6 +111,18 @@ if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
 fi
 /bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear /data/cache
+# Keep headroom on the 128 MiB /data partition so unbounded app caches never
+# starve /data/update/state or Bluetooth/SSH persistence.
+data_avail_kb=
+{ read -r _ && read -r _ _ _ data_avail_kb _; } <<EOF
+$(/bin/df -k /data 2>/dev/null)
+EOF
+case "$data_avail_kb" in ''|*[!0-9]*) ;; *)
+	if [ "$data_avail_kb" -lt 24576 ]; then
+		/bin/rm -rf /data/cache/* 2>/dev/null || :
+	fi
+	;;
+esac
 /bin/ln -sfn /data/bluetooth /var/lib/bluetooth
 
 # Native loader health is independent of root-slot trial confirmation. Finish
