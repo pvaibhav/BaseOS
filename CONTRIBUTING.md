@@ -109,6 +109,7 @@ python3 tests/test-prepared-cache.py
 python3 tests/test-audio-gating.py
 python3 tests/test-rumble-pwm.py
 python3 tests/test-audio-module.py
+python3 tests/test-usb-audio-modules.py
 python3 tests/test-strip-gpu-module.py
 ./tests/test-baseos-config.sh
 ./tests/test-h700-speaker-amp-load.sh
@@ -314,6 +315,13 @@ symbol offsets for each target. Before updating it for a new firmware, check the
 codec, GPIO and ASoC layouts. A matching release string or exported-symbol CRC
 is not enough on its own. See
 [audio behavior and validation](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair).
+
+`build-rootfs.sh` also runs `build-usb-audio-modules.sh <target>`. For vendor
+kernels without the USB audio driver it builds `snd-usb-audio` and its helper
+modules with the same compiler and kernel source, and checks them against the
+target's recovered symbol versions. Targets with the same vendor configuration
+share one build under `work/usb-audio-build/`. See
+[USB audio](docs/05-runtime-power-network.md#usb-audio).
 
 ## Documentation
 

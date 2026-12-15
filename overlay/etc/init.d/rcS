@@ -136,6 +136,13 @@ fi
 # Load this after native acceptance so the PMIC/display accept wait stays minimal.
 [ ! -f /lib/modules/h700_late_usb.ko ] || /sbin/insmod /lib/modules/h700_late_usb.ko 2>/dev/null &
 [ ! -f /lib/modules/h700_rumble_pwm.ko ] || /sbin/insmod /lib/modules/h700_rumble_pwm.ko 2>/dev/null &
+# USB audio for kernels built without the driver. A DAC is optional, so load
+# in the background after native acceptance; modules must load in dependency order.
+if [ -f /lib/modules/snd-usb-audio.ko ]; then
+	{ /sbin/insmod /lib/modules/snd-hwdep.ko \
+		&& /sbin/insmod /lib/modules/snd-usbmidi-lib.ko \
+		&& /sbin/insmod /lib/modules/snd-usb-audio.ko; } 2>/dev/null &
+fi
 
 # A freshly updated slot is on trial until a frontend session starts. Count the
 # boots that never got that far and restore the previous slot if this one

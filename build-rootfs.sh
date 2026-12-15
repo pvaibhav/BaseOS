@@ -40,6 +40,8 @@ python3 "$HERE/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.img" "
 
 # Every released rootfs must contain the module built for this exact vendor kernel.
 "$HERE/build-audio-module.sh" "$TARGET"
+# Kernels without the vendor USB audio driver get verified modules for it.
+"$HERE/build-usb-audio-modules.sh" "$TARGET"
 "$HERE/build-vulkan.sh"
 [ -f "$HERE/work/vulkan/root/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so" ] \
   || { echo "missing Vulkan driver in $HERE/work/vulkan" >&2; exit 1; }
@@ -99,6 +101,10 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   install -m 644 /work/audio-module/h700_late_sdc1.ko "$R/usr/lib/modules/h700_late_sdc1.ko"
   # Software PWM wrapper for the AXP2202 boolean moto rumble node; see rcS.
   install -m 644 /work/audio-module/h700_rumble_pwm.ko "$R/usr/lib/modules/h700_rumble_pwm.ko"
+  # Present only for kernels built without the USB audio driver.
+  for module in /work/usb-audio/*.ko; do
+    [ ! -f "$module" ] || install -m 644 "$module" "$R/usr/lib/modules/"
+  done
 
   # flat module paths used by rcS / setBluetooth.sh
   [ ! -f "$R/usr/lib/modules/4.9.170/kernel/drivers/net/wireless/rtl8821cs/8821cs.ko" ] \
