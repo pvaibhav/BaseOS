@@ -403,7 +403,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   # ship a sideways splash rather than fail. Assert it landed.
   grep -qx "BASEOS_PANEL_ROTATION_CCW=$BASEOS_PANEL_ROTATION_CCW" "$R/etc/baseos-release"
   grep -qx "$BASEOS_MODEL_STRING" "$R/mnt/vendor/bin/dmenu.bin"
-  [ -d "$R/mnt/boot" ] && [ ! -L "$R/mnt/boot" ]
+  [ -d "$R/mnt/boot" ]
+  [ ! -L "$R/mnt/boot" ]
   chown -R 0:0 "$R"
   du -sh "$R"
   tar -C "$R" -cf /work/rootfs.tar .
