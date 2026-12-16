@@ -71,7 +71,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   mkdir -p "$R/usr/bin" "$R/usr/sbin" "$R/usr/lib" "$R/usr/libexec" "$R/usr/share"
   ln -s usr/bin "$R/bin"; ln -s usr/sbin "$R/sbin"; ln -s usr/lib "$R/lib"
   mkdir -p "$R/proc" "$R/sys" "$R/dev" "$R/tmp" "$R/run" "$R/var" "$R/data" \
-           "$R/root" "$R/mnt/sdcard" "$R/mnt/system" "$R/mnt/vendor/bin" "$R/mnt/vendor/ctrl" \
+           "$R/root" "$R/mnt/boot" "$R/mnt/sdcard" "$R/mnt/system" "$R/mnt/vendor/bin" "$R/mnt/vendor/ctrl" \
            "$R/etc/init.d" "$R/media"
   chmod 700 "$R/root"; chmod 1777 "$R/tmp"
 
@@ -403,6 +403,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   # ship a sideways splash rather than fail. Assert it landed.
   grep -qx "BASEOS_PANEL_ROTATION_CCW=$BASEOS_PANEL_ROTATION_CCW" "$R/etc/baseos-release"
   grep -qx "$BASEOS_MODEL_STRING" "$R/mnt/vendor/bin/dmenu.bin"
+  [ -d "$R/mnt/boot" ] && [ ! -L "$R/mnt/boot" ]
   chown -R 0:0 "$R"
   du -sh "$R"
   tar -C "$R" -cf /work/rootfs.tar .
