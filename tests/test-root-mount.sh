@@ -7,7 +7,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 RCS="$HERE/overlay/etc/init.d/rcS"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+trap 'chmod -R u+w "$TMP" 2>/dev/null || :; rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/bin"
 export ROOT_TEST_TMP="$TMP"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -77,4 +77,16 @@ rm "$TMP/errors_count"
 run
 [ ! -s "$TMP/events" ] || fail "missing counter ran commands: $(cat "$TMP/events")"
 echo 'ok: missing checker or error counter leaves ro root cleanly intact'
+
+# Read-only root must pre-create /mnt/boot so tools like NextUI Bootlogo.pak
+# can run `mkdir -p /mnt/boot/` and mount /dev/mmcblk0p2 without writing to /.
+awk '/## 1\. FHS skeleton/{copy=1; next} /## 2\. BusyBox/{copy=0} copy' "$HERE/build-rootfs.sh" > "$TMP/fhs-skeleton"
+grep -q 'mkdir -p' "$TMP/fhs-skeleton" || fail "build-rootfs.sh FHS skeleton block not found"
+R="$TMP/rootfs"
+mkdir -p "$R"
+R="$R" sh -eu "$TMP/fhs-skeleton"
+chmod 555 "$R/mnt"
+[ -d "$R/mnt/boot" ] && [ ! -L "$R/mnt/boot" ] || fail "rootfs skeleton is missing /mnt/boot directory"
+mkdir -p "$R/mnt/boot/" || fail "mkdir -p /mnt/boot/ failed under read-only /mnt"
+echo 'ok: rootfs skeleton pre-creates /mnt/boot for read-only root'
 echo 'root mount tests passed'
