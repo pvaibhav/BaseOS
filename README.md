@@ -109,3 +109,17 @@ minimal BusyBox system and a fast custom bootloader, keeping the stock
 bootloader on the card as an automatic fallback.
 
 Build instructions and technical docs live in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+BaseOS's own scripts, userspace tools, and documentation are licensed under the
+[MIT License](LICENSE). Out-of-tree Linux kernel modules (`src/h700-*`) and
+U-Boot SPL integration code (`experiments/h700-boot-speed/spl/`) are licensed
+under GPL-2.0.
+
+BaseOS releases also bundle third-party open-source software and stock firmware
+components harvested from Anbernic's images, which remain under their
+respective licenses and are not covered by BaseOS's MIT license. See
+[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) for the component list,
+upstream source references, and license texts shipped in
+`/usr/share/licenses/`.

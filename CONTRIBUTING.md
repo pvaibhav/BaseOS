@@ -175,6 +175,7 @@ python3 tests/test-strip-gpu-module.py
 python3 tests/test-mkupdate.py
 python3 tests/test-native-migration.py
 python3 tests/test-baseos-diag.py
+python3 tests/test-licenses.py
 ./tests/test-baseos-config.sh
 ./tests/test-h700-speaker-amp-load.sh
 ./tests/test-baseos-mdns.sh
