@@ -16,6 +16,9 @@ entry:
  ldr r2,=0x1005
  tst r1,r2
  bne refuse
+ orr r3,r1,#0x1000
+ mcr p15,0,r3,c1,c0,0
+ isb sy
  ldr r1,[r0,#60]
  and r2,r1,#0x1f
  cmp r2,#0x13
@@ -52,14 +55,18 @@ saved_context:
 copy_start:
  mov r2,#0x20000
 1:
- ldr r3,[r0],#4
- str r3,[r2],#4
- subs r1,r1,#4
+ ldmia r0!,{r3-r10}
+ stmia r2!,{r3-r10}
+ subs r1,r1,#32
  bne 1b
  ldr r0,=0x52000
  ldr r1,[r0,#68]
  mov r2,#0x20000
  strb r1,[r2,#0x28]
+ ldr r1,[r0,#64]
+ mcr p15,0,r1,c1,c0,0
+ mov r1,#0
+ mcr p15,0,r1,c7,c5,0
  dsb sy
  isb sy
  ldr r1,[r0,#60]

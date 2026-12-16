@@ -31,8 +31,15 @@ static struct attempt_io io = {0, rtc_read, rtc_write, fence};
 
 static uint32_t fnv(const uint8_t *data, uint32_t bytes)
 {
+    const uint32_t *words = (const uint32_t *)data;
     uint32_t value = UINT32_C(2166136261);
-    for (uint32_t i = 0; i < bytes; i++) value = (value ^ data[i]) * UINT32_C(16777619);
+    for (uint32_t i = 0; i < bytes / 4u; i++) {
+        uint32_t w = words[i];
+        value = (value ^ (w & 0xffu)) * UINT32_C(16777619);
+        value = (value ^ ((w >> 8) & 0xffu)) * UINT32_C(16777619);
+        value = (value ^ ((w >> 16) & 0xffu)) * UINT32_C(16777619);
+        value = (value ^ (w >> 24)) * UINT32_C(16777619);
+    }
     return value;
 }
 
@@ -100,22 +107,27 @@ static int arm_watchdog(void)
 }
 #endif
 
+static uint32_t select_stock(int wake)
+{
+    if (fnv(STOCK, UINT32_C(0x10000)) != STOCK_FNV) return 0;
+    return prepare_copy(wake ? stock_for_wake() : STOCK);
+}
+
 uint32_t capsule_main(void)
 {
     if (!header_valid()) return 0;
     int resume = !!(read32(RETENTION) & UINT32_C(0x10000));
-    if (resume) return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(stock_for_wake()) : 0;
+    if (resume) return select_stock(1);
     struct attempt_pair pair = pair_read(&io);
     if (boot_plan(pair, 0, CAPSULE_COOKIE) != NATIVE_ATTEMPT)
-        return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
-    if (fnv(STOCK, UINT32_C(0x10000)) != STOCK_FNV) return 0;
-    if (fnv(NATIVE, UINT32_C(0xc000)) != NATIVE_FNV) return prepare_copy(STOCK);
+        return select_stock(0);
+    if (fnv(NATIVE, UINT32_C(0xc000)) != NATIVE_FNV) return select_stock(0);
 #if RAW_CAPSULE_ARM_PROTOCOL
     /* Normal empty-pair route only. Never take ownership of an already active watchdog. */
-    if (read32(WDT_MODE) & 1u) return prepare_copy(STOCK);
-    if (!arm_watchdog()) return stop_new_watchdog() ? prepare_copy(STOCK) : 0;
+    if (read32(WDT_MODE) & 1u) return select_stock(0);
+    if (!arm_watchdog()) return stop_new_watchdog() ? select_stock(0) : 0;
     if (attempt_commit(&io, CAPSULE_COOKIE) != IO_COMPLETE)
-        return stop_new_watchdog() ? prepare_copy(STOCK) : 0;
+        return stop_new_watchdog() ? select_stock(0) : 0;
 #endif
     return prepare_copy(NATIVE);
 }
