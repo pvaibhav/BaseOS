@@ -49,6 +49,7 @@ if [ ! -x "$HERE/work/tools/busybox" ] \
   || [ ! -x "$HERE/work/tools/baseos-udevd" ] \
   || [ ! -x "$HERE/work/tools/baseos-refresh-calibrate" ] \
   || [ ! -x "$HERE/work/tools/e2fsck" ] \
+  || [ ! -d "$HERE/work/tools/licenses" ] \
   || ! "$HERE/tools/tools-stamp.sh" | cmp -s - "$HERE/work/tools/.stamp"; then
 	"$HERE/build-tools.sh"
 else
