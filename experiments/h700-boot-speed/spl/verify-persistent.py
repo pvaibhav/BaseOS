@@ -106,9 +106,15 @@ def run(name,pair=(0,0),resume=False,journal='persistent',damage_source=False,fu
    if ad==symbols.get('baseos_apply_bit_delays'):returned(0);return
   if ad in [symbols.get(x) for x in ('axp_init','axp_set_dcdc2','axp_set_dcdc3')]:returned(0);return
   if full and ad==symbols.get('pmic_bus_read'):
-   reg=m.reg_read(a.UC_ARM64_REG_X0);assert reg in (0x20,0,0xf0)
+   reg=m.reg_read(a.UC_ARM64_REG_X0)&0xff
+   if reg in (0x83,0x80):m.mem_write(m.reg_read(a.UC_ARM64_REG_X1),bytes([0x42 if reg==0x83 else 0x01]));returned(0);return
+   assert reg in (0x20,0,0xf0)
    m.mem_write(m.reg_read(a.UC_ARM64_REG_X1),bytes(1));events.append(['pmic-bootreason-read',counter,reg,0]);returned(0);return
-  if full and ad==symbols.get('pmic_bus_write'):raise AssertionError('zero-f0 bootreason fixture must not write PMIC')
+  if full and ad==symbols.get('pmic_bus_write'):
+   reg=m.reg_read(a.UC_ARM64_REG_X0)&0xff;val=m.reg_read(a.UC_ARM64_REG_X1)&0xff
+   if reg==0x83 and (val&0x7f)==0x42:returned(0);return
+   if reg==0x80 and (val&1):returned(0);return
+   raise AssertionError('zero-f0 bootreason fixture must not write PMIC')
   if ad in special:
    ins=special[ad];target,src=ins.op_str.split(', ');m.reg_write(system_model.xreg(int(target[1:])),clock.ticks if src=='cntpct_el0' else 24000000);m.reg_write(a.UC_ARM64_REG_PC,ad+4);return
   if ad in priv:

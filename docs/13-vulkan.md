@@ -17,7 +17,7 @@ GLES continues to come from the vendor Mali blob. Frontends that do not load
 Because `/` is mounted read-only, `/root/.cache` links to `/data/cache` and
 `frontend-session` and `/etc/profile` default `XDG_CACHE_HOME=/data/cache` and
 `MESA_SHADER_CACHE_MAX_SIZE=32M` so PanVK's shader cache works out of the box
-without filling the 128 MiB `/data` partition. At boot, `rcS` also prunes
+without filling the 128 MiB `/data` partition. At boot, `baseos-init` also prunes
 `/data/cache/*` if `/data` has fewer than 24 MiB free so cache growth can never
 starve update or Bluetooth/SSH state.
 

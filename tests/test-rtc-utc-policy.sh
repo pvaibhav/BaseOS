@@ -37,13 +37,15 @@ if [ -n "$localtime_calls" ]; then
 	exit 1
 fi
 
-# rcS must still be the place the system clock is taken from the RTC. Dropping
-# the line would leave the clock to whatever hctosys managed, which is the same
-# class of silent breakage this test exists to catch.
-rcs_read="$(sed 's/#.*//' "$HERE/overlay/etc/init.d/rcS" \
-	| grep -E 'hwclock.*(^|[[:space:]])(-s|--hctosys)([[:space:]]|$)' || true)"
-if [ -z "$rcs_read" ]; then
-	echo "rcS no longer sets the system clock from the RTC" >&2
+# baseos-init must still be the place the system clock is taken from the RTC.
+# Dropping the line would leave the clock to whatever hctosys managed, which is
+# the same class of silent breakage this test exists to catch.
+if ! grep -q '"/sbin/hwclock", "-u", "-s"' "$HERE/src/baseos-init.c"; then
+	echo "baseos-init no longer sets the system clock from the RTC with -u -s" >&2
+	exit 1
+fi
+if grep -E 'hwclock.*("-l"|"--localtime")' "$HERE/src/baseos-init.c"; then
+	echo "baseos-init invokes hwclock with localtime" >&2
 	exit 1
 fi
 

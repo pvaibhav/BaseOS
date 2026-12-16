@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -101,6 +102,7 @@ def model_policy(target, inventory):
                   "image": (0x45000000, 0x46000000), "BL31 reservation": (0x48000000, 0x49000000),
                   "loader, stack and A32 tables": (0x4a000000, 0x4a100000),
                   "DTBO and TOC DTB": (0x4a100000, 0x4a300000), "records": (0x4a300000, 0x4a304000),
+                  "default logo": (0x4a304000, 0x4a314000),
                   "SPL A64 tables": (0x4a400000, 0x4a403000), "BMP": (0x4b400000, 0x4b800000)}
         for name, (start, end) in arenas.items():
             assert address + 0x400000 <= start or end <= address, (name, ram, address)
@@ -323,8 +325,48 @@ char *strrchr(const char *, int);
         inputs += [HERE / "capsule" / name for name in
                    ("contract.json", "build.py", "entry.S", "capsule.c", "payloads.S", "include/string.h")]
     source_boot0 = (inventory / "boot0.bin").read_bytes()
+    default_bmp_path = ROOT / "work" / target / "bootlogo.bmp"
+    if not default_bmp_path.is_file():
+        subprocess.run([str(ROOT / "tools/make-bootlogo.sh"), target], check=True)
+    default_bmp = default_bmp_path.read_bytes()
+    logo_w, logo_h = policy["boot_logo"]["width"], policy["boot_logo"]["height"]
+    assert len(default_bmp) >= 54 and default_bmp[:2] == b"BM"
+    bmp_off = struct.unpack_from("<I", default_bmp, 10)[0]
+    bmp_w, bmp_h_raw = struct.unpack_from("<Ii", default_bmp, 18)
+    bmp_h = abs(bmp_h_raw)
+    assert (bmp_w, bmp_h) == (logo_w, logo_h), f"bootlogo.bmp dimensions {bmp_w}x{bmp_h} != {logo_w}x{logo_h}"
+    assert default_bmp[26] == 1 and default_bmp[28] == 24 and struct.unpack_from("<I", default_bmp, 30)[0] == 0
+    bmp_stride = (bmp_w * 3 + 3) & ~3
+    default_argb = bytearray(logo_w * logo_h * 4)
+    top_down = bmp_h_raw < 0
+    for y in range(logo_h):
+        row_at = bmp_off + (y if top_down else logo_h - 1 - y) * bmp_stride
+        row = default_bmp[row_at:row_at + logo_w * 3]
+        for x in range(logo_w):
+            b, g, r = row[x * 3], row[x * 3 + 1], row[x * 3 + 2]
+            struct.pack_into("<I", default_argb, (y * logo_w + x) * 4, 0xff000000 | (r << 16) | (g << 8) | b)
+    default_logo_lz4 = fast.compress(bytes(default_argb))
+    assert len(default_logo_lz4) <= 0x10000, f"default logo LZ4 exceeds 64 KiB: {len(default_logo_lz4)}"
+    full_sectors = len(default_bmp) // 512
+    assert full_sectors >= 4
+    # Sample sector 0 (BMP header + bottom edge) plus three spread peak-entropy
+    # sectors inside the rendered artwork so editing the center logo never
+    # collides with flat background sectors.
+    rich_secs = [s for s in range(1, full_sectors)
+                 if len(set(default_bmp[s * 512:(s + 1) * 512])) > 10]
+    if len(rich_secs) >= 3:
+        n = len(rich_secs)
+        bands = (rich_secs[:n // 3], rich_secs[n // 3:(2 * n) // 3], rich_secs[(2 * n) // 3:])
+        picks = [max(band, key=lambda s: len(set(default_bmp[s * 512:(s + 1) * 512]))) for band in bands]
+        sample_secs = (0, picks[0], picks[1], picks[2])
+    else:
+        sample_secs = (0, full_sectors // 3, full_sectors // 2, (full_sectors * 2) // 3)
+    assert list(sample_secs) == sorted(set(sample_secs)) and sample_secs[-1] < full_sectors
+    sample_crcs = tuple(zlib.crc32(default_bmp[s * 512:(s + 1) * 512]) & 0xffffffff for s in sample_secs)
+    default_logo_fnv = fnv(default_bmp)
+    default_logo_pixel_fnv = fnv(bytes(default_argb))
     generation = hashlib.sha256(json.dumps(policy, sort_keys=True).encode() + bytes.fromhex(sha(image)) +
-                                bytes.fromhex(PIN) + source_boot0 +
+                                bytes.fromhex(PIN) + source_boot0 + default_bmp +
                                 b"".join(path.read_bytes() for path in inputs)).digest()
     if persistent or raw_capsule:
         assert fnv(generation), "zero-cookie generation cannot be installed"
@@ -336,10 +378,17 @@ char *strrchr(const char *, int);
               f"#define BASEOS_LOGO_WIDTH {policy['boot_logo']['width']}u\n"
               f"#define BASEOS_LOGO_HEIGHT {policy['boot_logo']['height']}u\n"
               f"#define BASEOS_LOGO_RAM_END_OFFSET {policy['boot_logo']['framebuffer_from_ram_end']}u\n"
+              f"#define BASEOS_DEFAULT_LOGO_BYTES {len(default_bmp)}u\n"
+              f"#define BASEOS_DEFAULT_LOGO_FNV 0x{default_logo_fnv:08x}u\n"
+              f"#define BASEOS_DEFAULT_LOGO_PIXEL_FNV 0x{default_logo_pixel_fnv:08x}u\n"
+              f"#define BASEOS_DEFAULT_LOGO_LZ4_BYTES {len(default_logo_lz4)}u\n"
+              f"#define BASEOS_DEFAULT_LOGO_SAMPLE_SECS {{{','.join(f'{s}u' for s in sample_secs)}}}\n"
+              f"#define BASEOS_DEFAULT_LOGO_SAMPLE_CRCS {{{','.join(f'0x{c:08x}u' for c in sample_crcs)}}}\n"
               f"#define BASEOS_DISPLAY_BOOT_DISP 0x{policy['early_display']['handoff']['boot_disp']:x}u\n"
               f"#define BASEOS_DISPLAY_BOOT_DISP1 0x{policy['early_display']['handoff']['boot_disp1']:x}u\n"
               f"#define BASEOS_DISPLAY_BOOT_DISP2 0x{policy['early_display']['handoff']['boot_disp2']:x}u\n"
               f"#define BASEOS_IMAGE_BYTES {len(image)}u\n#define BASEOS_IMAGE_FNV 0x{fnv(image):08x}u\n"
+              f"#define BASEOS_IMAGE_CRC32 0x{zlib.crc32(image) & 0xffffffff:08x}u\n"
               f"static const unsigned char baseos_generation[32] = {{{','.join(map(str,generation))}}};\n"
               f"static const char baseos_bootargs_template[] = {json.dumps(policy['bootargs_template'])};\n"
               "static const char *const baseos_display_reserve[2] = {" +
@@ -348,6 +397,7 @@ char *strrchr(const char *, int);
               "static const char *const baseos_dram_properties[24] = {" +
               ",".join(json.dumps(name) for name in binding.DRAM_PROPERTIES) + "};\n")
     (output / "native-generated.h").write_text(header)
+    (output / "logo-default.lz4").write_bytes(default_logo_lz4)
     shutil.copyfile(SPL / "native-handoff.h", output / "native-handoff.h")
     shutil.copyfile(SPL / "native-logo.h", output / "native-logo.h")
     shutil.copyfile(SPL / "native-display.h", output / "native-display.h")
@@ -356,7 +406,10 @@ char *strrchr(const char *, int);
     display_spec = importlib.util.spec_from_file_location("native_display_builder", HERE / "build-display.py")
     display = importlib.util.module_from_spec(display_spec)
     display_spec.loader.exec_module(display)
-    display_manifest = display.build(output, target, policy, generation)
+    display_manifest = display.build(
+        output, target, policy, generation,
+        default_logo=dict(bytes=len(default_bmp), fnv=default_logo_fnv,
+                          pixel_fnv=default_logo_pixel_fnv, lz4_bytes=len(default_logo_lz4)))
     if kernel_probes:
         subprocess.run([clang, "--target=aarch64-none-elf", "-c", str(HERE / "kernel-trace64.S"),
                         "-o", str(output / "trampoline.o")], check=True)
@@ -378,8 +431,13 @@ char *strrchr(const char *, int);
     objects = []
     for source in sources:
         obj = output / (source.name + ".o")
-        # Only the kernel decoder runs hot enough to matter; it alone uses unaligned word access.
-        tuning = ["-munaligned-access", "-O2"] if source.name == "lz4-stream.c" else ["-mno-unaligned-access", "-Os"]
+        # Keep unaligned access limited to the kernel decoder; early-display benefits from -O2 with strict alignment.
+        if source.name == "lz4-stream.c":
+            tuning = ["-munaligned-access", "-O2"]
+        elif source.name == "early-display.c":
+            tuning = ["-mno-unaligned-access", "-O2"]
+        else:
+            tuning = ["-mno-unaligned-access", "-Os"]
         subprocess.run([clang, "--target=armv7a-none-eabi", "-march=armv7-a", "-marm", "-mfloat-abi=soft",
                         *tuning, "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
@@ -414,8 +472,9 @@ SECTIONS {
                                         ("dtbo", 0x4a100000, toc["dtbo"]),
                                         ("dtb", 0x4a200000, toc["dtb"]),
                                         ("loader", 0x4a000000, bytes(blob)),
-                                        ("panel-streams", 0x4a302000, panel_streams)):
-        limit = 0x2000 if name == "panel-streams" else (0x40000 if name == "monitor" else 0x100000)
+                                        ("panel-streams", 0x4a302000, panel_streams),
+                                        ("logo-default", 0x4a304000, default_logo_lz4)):
+        limit = 0x2000 if name == "panel-streams" else (0x10000 if name == "logo-default" else (0x40000 if name == "monitor" else 0x100000))
         assert len(payload) <= limit
         regions.append({"name": name, "offset": len(firmware), "bytes": len(payload), "destination": destination})
         firmware.extend(payload)
@@ -425,6 +484,7 @@ SECTIONS {
     with (output / "native-generated.h").open("a") as stream:
         stream.write(f"\n#define BASEOS_FIRMWARE_BYTES {len(firmware)}u\n"
                      f"#define BASEOS_FIRMWARE_FNV 0x{fnv(firmware):08x}u\n"
+                     f"#define BASEOS_FIRMWARE_CRC32 0x{zlib.crc32(firmware) & 0xffffffff:08x}u\n"
                      "struct baseos_firmware_extent { unsigned int offset, bytes, destination; };\n"
                      f"static const struct baseos_firmware_extent baseos_firmware_extents[{len(regions)}] = {{\n" +
                      "".join(f"  {{{item['offset']}u, {item['bytes']}u, 0x{item['destination']:x}u}},\n" for item in regions) + "};\n")

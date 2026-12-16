@@ -64,6 +64,8 @@ class Run:
         self.code = (native / "loader.bin").read_bytes()
         self.image = (native / "image.bin").read_bytes()
         self.kernel = (native / "kernel.bin").read_bytes()
+        logo_default_path = native / "logo-default.lz4"
+        self.logo_default = logo_default_path.read_bytes() if logo_default_path.is_file() else b""
         self.sym = V.symbols(native)
         self.record, self.bmp, self.descriptor, self.serial = record, bmp, descriptor, serial
         decoder = c.Cs(c.CS_ARCH_ARM, c.CS_MODE_ARM)
@@ -83,7 +85,7 @@ class Run:
             assert self.code[address - 0x4a000000:address - 0x4a000000 + len(expected)] == expected, phase
             self.tables[address] = phase
 
-    def run(self, name, high=True, line=64, fault=None, unpack=False, panel=None, pio=None, record=None, skip=False, resumed=None):
+    def run(self, name, high=True, line=64, fault=None, unpack=False, panel=None, pio=None, record=None, skip=False, resumed=None, embedded=False):
         """panel: SPL panel record bytes (None = none published); pio: live PIO values it left;
         skip: the loader must use the record and leave power, reset and strap alone."""
         m = u.Uc(u.UC_ARCH_ARM, u.UC_MODE_ARM)
@@ -108,11 +110,15 @@ class Run:
         descriptor = self.descriptor
         if fault == "no-logo":
             descriptor = bytes(16)
+        elif embedded:
+            descriptor = struct.pack("<4I", 0x32474f4c, len(bmp), fnv(bmp), 0)
         if fault == "bad-bmp":
             bmp[0] ^= 1
             descriptor = struct.pack("<4I", 0x31474f4c, len(bmp), fnv(bmp), 0)
         m.mem_write(DESC, descriptor)
-        m.mem_write(BMP, bytes(bmp))
+        m.mem_write(BMP, bytes(len(bmp)) if embedded else bytes(bmp))
+        if self.logo_default:
+            m.mem_write(0x4a304000, self.logo_default)
         m.mem_write(PIXELS, b"\xa5" * CAP)
         m.mem_write(DISPLAY, bytes(80))
         sid = (int(self.serial[:3], 16) << 20, int(self.serial[3:11], 16), int(self.serial[11:], 16))
@@ -288,12 +294,14 @@ class Run:
                     S["deferred"] = (resumed_ticks, (resumed_wait_ms if resumed[0] == 1 else 50) * 1000)
                 return
             if address == self.sym["baseos_lz4_step"]:
+                state = uc.reg_read(a.UC_ARM_REG_R0)
+                dst, out, limit = struct.unpack("<3I", uc.mem_read(state + 12, 12))
+                if dst != 0x40080000:
+                    return
                 S["lz4_steps"] += 1
                 S["lz4_before_lit"] += not S["lit"]
                 if not unpack:
                     # Model decode slices: the real begin() set dst/limit; finish after a fixed count.
-                    state = uc.reg_read(a.UC_ARM_REG_R0)
-                    dst, out, limit = struct.unpack("<3I", uc.mem_read(state + 12, 12))
                     done = S["lz4_steps"] >= SIMULATED_DECODE_STEPS
                     if done:
                         assert limit - dst == len(self.kernel)
@@ -507,7 +515,7 @@ def main():
         struct.pack_into("<I", record, 196, fnv(record))
         record = bytes(record)
         source = "modeled native record from inventory boot0 and " + ("given BMP" if args.bmp else "work/<target>/bootlogo.bmp")
-    assert len(record) == 240 and struct.unpack_from("<I", descriptor)[0] == 0x31474f4c
+    assert len(record) == 240 and struct.unpack_from("<I", descriptor)[0] in (0x31474f4c, 0x32474f4c)
     runner = Run(native, engine, streams, record, bmp, descriptor, args.serial)
     rule, contract = manifest["panel_rule"], manifest["panel_contract"]
 
@@ -592,6 +600,8 @@ def main():
               runner.run("no-logo-cold", fault="no-logo"),
               fast("malformed-bmp-cold-spl-panel", False, fault="bad-bmp"),
               fast("scanline-stuck", False, fault="scanline-stuck")]
+    if runner.logo_default and not args.spl_proof:
+        cases.append(fast("embedded-default-logo", False, embedded=True))
     if any(op["kind"] == "poll" for phase in PHASES for op in engine[phase]):
         cases.append(fast("poll-timeout", False, fault="poll-timeout"))
     if not args.spl_proof:

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Userspace boot smoke test: run the assembled rootfs as an initramfs under
 # QEMU (generic aarch64 virt machine, Alpine linux-virt kernel) so busybox
-# /init -> inittab -> rcS -> frontend-session executes for real. Hardware
-# steps (insmod, /data ext4, SD mount, ttyS0 getty) fail gracefully by
-# design; this validates the init plumbing, not the drivers.
-# A test-only inittab line prints a marker once rcS has completed.
+# /init -> inittab -> baseos-init sysinit -> baseos-init frontend executes for
+# real. Hardware steps (insmod, /data ext4, SD mount, ttyS0 getty) fail
+# gracefully by design; this validates the init plumbing, not the drivers.
+# A test-only inittab line prints a marker once baseos-init sysinit completes.
 #
 # The container runs on the *host* Docker platform so qemu-system-aarch64 is
 # a native host binary. On Intel Macs this avoids nested emulation (arm64
@@ -56,9 +56,9 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
     -nographic -no-reboot > /tmp/boot.log 2>&1 || true
 
   echo "=== userspace-relevant console lines ==="
-  grep -aE "BASEOS|init|rcS|frontend|getty|panic|Kernel panic|not found|can.t" /tmp/boot.log | head -20 || true
+  grep -aE "BASEOS|init|baseos-init|frontend|getty|panic|Kernel panic|not found|can.t" /tmp/boot.log | head -20 || true
   if grep -aq "BASEOS-USERSPACE-BOOT-OK-$TARGET" /tmp/boot.log; then
-    echo "RESULT: PASS — $TARGET busybox init + inittab + rcS completed"
+    echo "RESULT: PASS — $TARGET busybox init + inittab + baseos-init completed"
   else
     echo "RESULT: FAIL — marker not reached"; tail -20 /tmp/boot.log; exit 1
   fi

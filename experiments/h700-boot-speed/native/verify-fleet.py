@@ -236,13 +236,15 @@ def check_artifact(target, inventory, directory, contract, panel):
     assert sha(firmware) == manifest["firmware_sha256"]
     assert [(r["name"], r["destination"]) for r in manifest["firmware_regions"]] == [
         ("monitor", 0x48000000), ("dtbo", 0x4a100000), ("dtb", 0x4a200000),
-        ("loader", 0x4a000000), ("panel-streams", 0x4a302000)]
+        ("loader", 0x4a000000), ("panel-streams", 0x4a302000), ("logo-default", 0x4a304000)]
     offset = 0
     for region in manifest["firmware_regions"]:
         if region["name"] == "loader":
             payload = (directory / "loader.bin").read_bytes()
         elif region["name"] == "panel-streams":
             payload = (directory / "panel-streams.bin").read_bytes()
+        elif region["name"] == "logo-default":
+            payload = (directory / "logo-default.lz4").read_bytes()
         else:
             payload = toc[region["name"]]
         assert region["offset"] == offset

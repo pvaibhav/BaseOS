@@ -5,7 +5,7 @@ set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$HERE/overlay/usr/sbin/baseos-config"
-RCS="$HERE/overlay/etc/init.d/rcS"
+INIT_C="$HERE/src/baseos-init.c"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/run" "$TMP/bin" "$TMP/sdcard" "$TMP/tf1-data" "$TMP/system"
@@ -144,29 +144,113 @@ printf 'hostname=First\nhostname=Last\nmdns=false\n' > "$TMP/config"
 apply "$TMP/config"
 check_runtime Last false
 
-# Execute rcS's real config/update block with only paths and OS commands
-# redirected to fixtures. The mount stub insists on a read-only TF1 mount.
-awk '/^# BaseOS settings always/{copy=1} /^# Dev image extras/{copy=0} copy' "$RCS" \
-	| sed -e "s|/dev/mmcblk0p7|$TMP/tf1|g" \
-		-e "s|/mnt/sdcard|$TMP/sdcard|g" -e "s|/mnt/system|$TMP/system|g" \
-		-e "s|/proc/mounts|$TMP/mounts|g" \
-		-e "s|/usr/sbin/baseos-config|$SCRIPT|g" \
-		-e "s|/usr/sbin/baseos-update|$TMP/bin/baseos-update|g" \
-		-e "s|/bin/mount |$TMP/bin/mount |g" \
-		-e "s|/bin/umount |$TMP/bin/umount |g" > "$TMP/boot-block"
-# rcS lets the TF1 unmount finish in the background; wait for it here so the
-# recorded order is complete before it is compared.
-echo wait >> "$TMP/boot-block"
-[ -s "$TMP/boot-block" ] || fail "rcS config block not found"
+# Exercise baseos-init's real config caching, stamp invalidation, USB storage
+# mode, and failed USB-prepare fallback in a disposable chroot.
+. "$HERE/tools/docker-platform.sh"
+docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+  -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'CHROOT_TEST'
+apk add -q build-base linux-headers busybox-static
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/src/baseos-init.c
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+rm -rf /tmp/ch
+mkdir -p /tmp/ch/bin /tmp/ch/usr/sbin /tmp/ch/usr/share/baseos /tmp/ch/etc \
+	/tmp/ch/proc/sys/kernel/random /tmp/ch/sys/class/power_supply/axp2202-battery \
+	/tmp/ch/dev /tmp/ch/run /tmp/ch/tmp /tmp/ch/var /tmp/ch/data /tmp/ch/mnt/sdcard
+cp /bin/busybox.static /tmp/ch/bin/busybox
+for cmd in sh cat grep sed tr mv cp rm mkdir mkpasswd chmod; do
+	ln -s /bin/busybox "/tmp/ch/bin/$cmd"
+done
+cp /tmp/baseos-init /tmp/ch/usr/sbin/baseos-init
+printf '0\n' > /tmp/ch/sys/class/power_supply/axp2202-battery/boot_mode
+printf '/dev/mmcblk0p5 / ext4 rw 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
+printf '1.00 0\n' > /tmp/ch/proc/uptime
+printf '11111111-2222-3333-4444-555555555555\n' > /tmp/ch/proc/sys/kernel/random/uuid
+printf 'test-boot\n' > /tmp/ch/proc/sys/kernel/random/boot_id
+printf 'BASEOS_TARGET=rg34xxsp\nBASEOS_BUILD=build-1\n' > /tmp/ch/etc/baseos-release
+printf 'root:default-hash-1:0:0:99999:7:::\n' > /tmp/ch/usr/share/baseos/shadow
+: > /tmp/ch/dev/null
+: > /tmp/ch/dev/urandom
+
+cat > /tmp/ch/usr/sbin/baseos-config <<'EOF'
+#!/bin/sh
+printf 'config %s\n' "$1" >> /run/events
+printf 'rg34xxsp\n' > /run/hostname
+printf '127.0.0.1 localhost rg34xxsp\n::1 localhost\n' > /run/hosts
+printf 'hostname=rg34xxsp\nmdns=true\nheadphone_pop_fix=false\n' > /run/baseos.conf
+cp /usr/share/baseos/shadow /run/shadow
+EOF
+cat > /tmp/ch/usr/sbin/baseos-update <<'EOF'
+#!/bin/sh
+printf 'update %s\n' "$*" >> /run/events
+EOF
+cat > /tmp/ch/usr/sbin/usb-storage-mode <<'EOF'
+#!/bin/sh
+printf 'usb %s\n' "$*" >> /run/events
+[ ! -e /tmp/usb-fail ] || exit 1
+: > /run/usb-storage-device
+EOF
+chmod 755 /tmp/ch/usr/sbin/baseos-config /tmp/ch/usr/sbin/baseos-update /tmp/ch/usr/sbin/usb-storage-mode
+
+run_boot() {
+	rm -rf /tmp/ch/run/*
+	chroot /tmp/ch /usr/sbin/baseos-init sysinit
+}
+
+# First boot populates caches and stamp synchronously.
+run_boot
+grep -qx 'config /dev/null' /tmp/ch/run/events || fail "first boot did not run baseos-config"
+[ -s /tmp/ch/data/baseos-config.cache ] && [ -s /tmp/ch/data/baseos-shadow.cache ] && [ -s /tmp/ch/data/baseos-config.stamp ] \
+	|| fail "first boot did not persist config/shadow caches and stamp"
+grep -qx 'hostname=rg34xxsp' /tmp/ch/run/baseos.conf || fail "runtime config missing"
+grep -qx 'root:default-hash-1:0:0:99999:7:::' /tmp/ch/run/shadow || fail "runtime shadow missing"
+
+# Second unchanged boot uses cache without spawning baseos-config.
+run_boot
+[ ! -e /tmp/ch/run/events ] || fail "unchanged warm boot should hit cache: $(cat /tmp/ch/run/events)"
+grep -qx 'hostname=rg34xxsp' /tmp/ch/run/baseos.conf || fail "cached runtime config missing"
+grep -qx 'root:default-hash-1:0:0:99999:7:::' /tmp/ch/run/shadow || fail "cached runtime shadow missing"
+
+# Build update or default shadow change invalidates the stamp immediately.
+printf 'BASEOS_TARGET=rg34xxsp\nBASEOS_BUILD=build-2\n' > /tmp/ch/etc/baseos-release
+printf 'root:default-hash-2:0:0:99999:7:::\n' > /tmp/ch/usr/share/baseos/shadow
+run_boot
+grep -qx 'config /dev/null' /tmp/ch/run/events || fail "build/shadow change did not invalidate cache"
+grep -qx 'root:default-hash-2:0:0:99999:7:::' /tmp/ch/run/shadow || fail "updated shadow not applied"
+
+# Missing shadow cache invalidates the fast path even when stamp matches.
+rm -f /tmp/ch/data/baseos-shadow.cache
+run_boot
+grep -qx 'config /dev/null' /tmp/ch/run/events || fail "missing shadow cache did not refresh"
+[ -s /tmp/ch/data/baseos-shadow.cache ] || fail "shadow cache was not restored"
+
+# USB storage mode uses /dev/null and skips baseos-update apply.
+: > /tmp/ch/mnt/sdcard/test.bosupd
+rm -rf /tmp/ch/run/*
+: > /tmp/ch/run/boot-menu-held
+chroot /tmp/ch /usr/sbin/baseos-init sysinit
+grep -qx 'usb prepare' /tmp/ch/run/events || fail "USB storage prepare not called"
+grep -qx 'config /dev/null' /tmp/ch/run/events || fail "USB storage mode did not pass /dev/null to config"
+! grep -q '^update apply' /tmp/ch/run/events || fail "USB storage mode ran baseos-update apply"
+
+# Failed USB storage prepare still falls through to normal boot config and update.
+: > /tmp/ch/tmp/usb-fail
+rm -rf /tmp/ch/run/*
+: > /tmp/ch/run/boot-menu-held
+chroot /tmp/ch /usr/sbin/baseos-init sysinit
+grep -qx 'usb prepare' /tmp/ch/run/events || fail "failed USB prepare not attempted"
+grep -qx 'update apply' /tmp/ch/run/events || fail "failed USB prepare did not fall through to normal update scan"
+grep -qx 'hostname=rg34xxsp' /tmp/ch/run/baseos.conf || fail "failed USB prepare skipped runtime config"
+CHROOT_TEST
+
+# Exercise the actual update scan and cleanup too. Only its block-device check
+# is adapted to a regular fixture, allowing a privilege-free fallback mount.
+# Keep the shared logger's writes inside the same fixture on the host.
 cat > "$TMP/bin/mount" <<'EOF'
 #!/bin/sh
 printf 'mount %s\n' "$*" >> "$BASEOS_TEST_LOG"
-[ ! -e "$BASEOS_TEST_TMP/mount-fails" ] || exit 1
 [ "$#" -eq 6 ] && [ "$1 $2 $3 $4 $5" = "-t vfat -o ro $BASEOS_TEST_TMP/tf1" ] || exit 2
 printf '%s %s vfat ro 0 0\n' "$5" "$6" >> "$BASEOS_TEST_TMP/mounts"
-if [ -f "$BASEOS_TEST_TMP/tf1-data/baseos.conf" ]; then
-	cp "$BASEOS_TEST_TMP/tf1-data/baseos.conf" "$6/baseos.conf"
-fi
 EOF
 cat > "$TMP/bin/umount" <<'EOF'
 #!/bin/sh
@@ -174,73 +258,7 @@ printf 'umount %s\n' "$*" >> "$BASEOS_TEST_LOG"
 awk -v mnt="$1" '$2 != mnt' "$BASEOS_TEST_TMP/mounts" > "$BASEOS_TEST_TMP/mounts.new"
 mv "$BASEOS_TEST_TMP/mounts.new" "$BASEOS_TEST_TMP/mounts"
 EOF
-cat > "$TMP/bin/baseos-update" <<'EOF'
-#!/bin/sh
-printf 'update %s\n' "$*" >> "$BASEOS_TEST_LOG"
-exit "${BASEOS_TEST_UPDATE_EXIT:-0}"
-EOF
-chmod 755 "$TMP/bin/mount" "$TMP/bin/umount" "$TMP/bin/baseos-update"
-boot() { reset_runtime; USB_STORAGE_MODE="$1" sh "$TMP/boot-block"; }
-
-# One-card boot reuses the frontend mount and leaves it mounted.
-printf '%s/tf1 %s/sdcard vfat rw 0 0\n' "$TMP" "$TMP" > "$TMP/mounts"
-printf 'hostname=TF1\nmdns=false\n' > "$TMP/sdcard/baseos.conf"
-: > "$TMP/sdcard/test.bosupd"
-boot 0
-check_runtime TF1 false
-[ "$(cat "$TMP/events")" = "$(printf 'hostname TF1\nupdate apply')" ] || fail "TF1 mount reuse"
-
-# Steady-state boot with no .bosupd payload skips baseos-update apply.
-rm -f "$TMP/sdcard/test.bosupd"
-boot 0
-check_runtime TF1 false
-[ "$(cat "$TMP/events")" = 'hostname TF1' ] || fail "steady-state update skipped"
-
-# With TF2 as frontend, TF1 alone supplies settings. Its temporary mount spans
-# both configuration and the update scan, then is released.
-printf '%s/tf2 %s/sdcard vfat rw 0 0\n' "$TMP" "$TMP" > "$TMP/mounts"
-printf 'hostname=TF2\n' > "$TMP/sdcard/baseos.conf"
-printf 'hostname=TF1\nmdns=false\n' > "$TMP/tf1-data/baseos.conf"
-: > "$TMP/system/test.bosupd"
-boot 0
-check_runtime TF1 false
-printf 'mount -t vfat -o ro %s/tf1 %s/system\nhostname TF1\nupdate apply\numount %s/system\n' \
-	"$TMP" "$TMP" "$TMP" > "$TMP/want"
-cmp -s "$TMP/want" "$TMP/events" || fail "TF2 boot mount/config/update ordering"
-rm -f "$TMP/system/test.bosupd"
-
-# Absent configuration and failed TF1 mounts do not borrow TF2 settings.
-rm "$TMP/tf1-data/baseos.conf" "$TMP/system/baseos.conf"
-boot 0
-check_runtime rg34xxsp true
-: > "$TMP/mount-fails"
-boot 0
-check_runtime rg34xxsp true
-! grep -q '^umount ' "$TMP/events" || fail "unmounted a failed mount"
-rm "$TMP/mount-fails"
-
-# USB mode reads no card and invokes neither mount nor update, for either card.
-for card in tf1 tf2; do
-	printf '%s/%s %s/sdcard vfat rw 0 0\n' "$TMP" "$card" "$TMP" > "$TMP/mounts"
-	boot 1
-	check_runtime rg34xxsp true
-	[ "$(cat "$TMP/events")" = 'hostname rg34xxsp' ] || fail "USB boot accessed storage"
-done
-
-# Configuration does not depend on the updater being available/successful.
-printf '%s/tf2 %s/sdcard vfat rw 0 0\n' "$TMP" "$TMP" > "$TMP/mounts"
-chmod 644 "$TMP/bin/baseos-update"
-boot 0
-check_runtime rg34xxsp true
-grep -q '^umount ' "$TMP/events" || fail "mount leaked with missing updater"
-chmod 755 "$TMP/bin/baseos-update"
-BASEOS_TEST_UPDATE_EXIT=1 boot 0
-check_runtime rg34xxsp true
-grep -q '^umount ' "$TMP/events" || fail "mount leaked after update failure"
-
-# Exercise the actual update scan and cleanup too. Only its block-device check
-# is adapted to a regular fixture, allowing a privilege-free fallback mount.
-# Keep the shared logger's writes inside the same fixture on the host.
+chmod 755 "$TMP/bin/mount" "$TMP/bin/umount"
 mkdir -p "$TMP/data"
 sed -e "s|/data/|$TMP/data/|g" \
 	-e "s|/tmp/baseos-boot.log|$TMP/baseos-boot.log|g" \
@@ -281,17 +299,16 @@ sh "$TMP/update-scan"
 [ -z "$(cat "$TMP/dirs")" ] || fail "standalone update scanned USB-exported storage"
 
 # Keep the charger and USB decisions before settings, and services after them.
-line_of() { grep -nF "$1" "$RCS" | head -1 | cut -d: -f1; }
-charger="$(line_of '/usr/sbin/baseos-charger')"
-storage="$(line_of '/usr/sbin/usb-storage-mode prepare')"
-config="$(line_of '/usr/sbin/baseos-config "$BASEOS_CONFIG"')"
-audio="$(line_of '/usr/sbin/h700-speaker-amp-load >')"
-services="$(line_of '/etc/init.d/dev')"
+line_of() { grep -nF "$1" "$INIT_C" | tail -1 | cut -d: -f1; }
+charger="$(line_of '"/usr/sbin/baseos-charger"')"
+storage="$(line_of '"/usr/sbin/usb-storage-mode", "prepare"')"
+config="$(line_of 'resolve_config(conf_path)')"
+audio="$(line_of '"/lib/modules/h700_speaker_amp.ko"')"
+services="$(line_of 'spawn_background_services(')"
 [ "$config" -lt "$audio" ] && [ "$audio" -lt "$services" ] || fail "audio configuration order"
 [ "$charger" -lt "$storage" ] && [ "$storage" -lt "$config" ] && [ "$config" -lt "$services" ] \
 	|| fail "boot ordering"
-[ "$(grep -c '/usr/sbin/baseos-config "$BASEOS_CONFIG"' "$RCS")" -eq 1 ] || fail "multiple config applications"
-! grep -Eq 'rename-hostname|rename_hostname|RENAMED|/bin/hostname|avahi-daemon' "$RCS" \
+! grep -Eq 'rename-hostname|rename_hostname|RENAMED|/bin/hostname|avahi-daemon' "$INIT_C" \
 	|| fail "obsolete hostname or mDNS boot path"
 
 echo "baseos-config tests passed"

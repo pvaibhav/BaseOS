@@ -263,14 +263,17 @@ class UsbAudioModuleTests(unittest.TestCase):
         tool.write_text(tool.read_text() + '\n# changed\n')
         self.assertFalse(usb.current('test', self.output))
 
-    def test_rcs_loads_modules_in_background_in_dependency_order(self):
-        rcs = (ROOT / 'overlay/etc/init.d/rcS').read_text()
-        block = re.search(r'if \[ -f /lib/modules/snd-usb-audio.ko \]; then\n(.*?)\nfi', rcs, re.S)
+    def test_init_loads_modules_in_background_in_dependency_order(self):
+        init_src = (ROOT / 'src/baseos-init.c').read_text()
+        block = re.search(r'if \(is_regular_file\("/lib/modules/snd-usb-audio\.ko"\)\)(.*?)\n    \}', init_src, re.S)
         self.assertIsNotNone(block)
-        loads = re.findall(r'/sbin/insmod /lib/modules/(\S+)\.ko', block.group(1))
-        self.assertEqual(loads, [name[:-3] for name in usb.MODULES])
-        self.assertTrue(block.group(1).rstrip().endswith('&'))
-        self.assertGreater(block.start(), rcs.index('native-health --accept'))
+        self.assertIn('fork()', block.group(1))
+        loads = re.findall(r'load_module\("/lib/modules/([^"]+\.ko)"', block.group(1))
+        self.assertEqual(loads, list(usb.MODULES))
+        self.assertGreater(
+            init_src.rindex('spawn_background_services('),
+            init_src.index('accept_native_boot_finish(health_pid, health_rd);'),
+        )
 
 
 if __name__ == '__main__':

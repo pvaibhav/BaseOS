@@ -85,7 +85,7 @@ def contracts(target, policy):
     return model, artwork, panel["streams"]
 
 
-def build(output, target, policy, generation):
+def build(output, target, policy, generation, default_logo=None):
     model, panel, streams = contracts(target, policy)
     assert len(generation) == 32
     header = (f"#define BASEOS_PANEL_RULE {policy['panel_rule']}\n"
@@ -107,6 +107,11 @@ def build(output, target, policy, generation):
         packed_fnvs[name] = fnv(raw)
         header += f"#define BASEOS_PANEL_{name.upper()}_FNV 0x{packed_fnvs[name]:08x}u\n"
         header += f"static const uint16_t baseos_panel_{name}[] = {{" + ",".join(hex(op) for op in values) + "};\n"
+    if default_logo is not None:
+        header += (f"#define BASEOS_DEFAULT_LOGO_BYTES {default_logo['bytes']}u\n"
+                   f"#define BASEOS_DEFAULT_LOGO_FNV 0x{default_logo['fnv']:08x}u\n"
+                   f"#define BASEOS_DEFAULT_LOGO_PIXEL_FNV 0x{default_logo['pixel_fnv']:08x}u\n"
+                   f"#define BASEOS_DEFAULT_LOGO_LZ4_BYTES {default_logo['lz4_bytes']}u\n")
     (output / "early-display-generated.h").write_text(header)
     old_padded = packed_raw["old"] + bytes(-len(packed_raw["old"]) % 4)
     boe_padded = packed_raw["boe"] + bytes(-len(packed_raw["boe"]) % 4)

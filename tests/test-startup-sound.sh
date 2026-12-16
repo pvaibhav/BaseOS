@@ -72,10 +72,12 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-s = (root / 'overlay/etc/init.d/rcS').read_text()
-hook = s[s.index('if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound'):]
-hook = hook.split('\nfi', 1)[0]
-assert '>/run/startup-sound.log 2>&1 &' in hook
-assert s.index('/usr/sbin/h700-speaker-amp-load >/run/') < s.index(hook)
+s = (root / 'src/baseos-init.c').read_text()
+cleanup = s[s.index('static void spawn_system_cleanup('):s.index('static void spawn_usr_lib_readahead(')]
+assert 'fork()' in cleanup
+assert '"/run/startup-sound.log"' in cleanup
+assert '"/usr/sbin/baseos-startup-sound"' in cleanup
+non_usb = s[s.index('if (!usb_storage_mode) {'):s.index('char wifi_s[16], bt_s[16];')]
+assert non_usb.index('/lib/modules/h700_speaker_amp.ko') < non_usb.index('spawn_system_cleanup(')
 PY
 echo 'startup sound tests passed'

@@ -45,7 +45,8 @@ See [hardware coverage](06-status-and-lessons.md) for device checks.
 
 ## 3. `expand-storage`: the first-boot orchestrator (`overlay/usr/sbin/expand-storage`)
 
-`rcS` runs it before mounting the card. It:
+`baseos-init` runs it after mounting `/data` and completing native boot
+acceptance, before mounting the frontend card. It:
 
 1. runs `gptgrow /dev/mmcblk0` to grow the GPT and call BLKPG. The exit code
    decides whether to continue:
@@ -65,7 +66,7 @@ See [hardware coverage](06-status-and-lessons.md) for device checks.
    `/usr/share/baseos/`, runs `sync`, and unmounts.
 
 Before the frontend card is mounted, the script logs to `/data/baseos-boot.log`,
-which persists on p6. Once the card is writable, rcS appends that buffer to
+which persists on p6. Once the card is writable, `baseos-init` appends that buffer to
 `/mnt/sdcard/baseos-boot.log` and removes the buffer. If mounting fails, the
 buffer stays for recovery after power-off.
 

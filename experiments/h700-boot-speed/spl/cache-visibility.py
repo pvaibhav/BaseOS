@@ -9,7 +9,7 @@ class CacheVisibility:
         self.machine = machine
         self.ranges = [(0x45000000, image_bytes), (0x48000000, 0x40000),
                        (0x4a000000, 0x100000), (0x4a100000, 0x100000),
-                       (0x4a200000, 0x100000), (0x4a300000, 0x4000)]
+                       (0x4a200000, 0x100000), (0x4a300000, 0x14000)]
         self.poc = {address: b"\xa5" * size for address, size in self.ranges}
         self.dirty = set()
         self.cleaned = set()

@@ -37,8 +37,11 @@ files for offline checks.
 
 `tools/make-bootlogo.sh <target>` generates `work/<target>/bootlogo.bmp` in the
 target's vendor format, a 24-bit, uncompressed, bottom-up BMP at the device's
-resolution. `build-image.sh` regenerates the logo and copies it onto p2 without
-changing the prepared boot prefix.
+resolution. `build-all.sh` generates this file before compiling the native
+loader (so the loader embeds an 8 KiB LZ4 copy matched by four high-entropy
+sectors on `p2`), and `build-image.sh` writes the same byte-identical BMP onto
+`p2` without changing the prepared boot prefix. Custom `bootlogo.bmp` artwork on
+`p2` misses the four-sector match and decodes from `p2` automatically.
 
 ### 2.1 Panel rotation
 

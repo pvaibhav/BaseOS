@@ -4,6 +4,7 @@
 #include "native-logo.h"
 #include "native-display.h"
 #include "boot-logo-pixels.h"
+#include "lz4-stream.h"
 #include "panel-spi9.h"
 #include "early-display-generated.h"
 
@@ -133,6 +134,20 @@ __attribute__((noinline)) int baseos_prepare_pixels(const struct baseos_native_l
         memset((void *)BASEOS_NATIVE_LOGO_PIXEL_ADDRESS, 0, BASEOS_LOGO_WIDTH * BASEOS_LOGO_HEIGHT * 4u);
         return 0;
     }
+    if (logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED) {
+        size_t pixel_bytes = BASEOS_LOGO_WIDTH * BASEOS_LOGO_HEIGHT * 4u;
+        if (logo->reserved || logo->bytes != BASEOS_DEFAULT_LOGO_BYTES ||
+            logo->fnv != BASEOS_DEFAULT_LOGO_FNV ||
+            BASEOS_DEFAULT_LOGO_LZ4_BYTES > BASEOS_DEFAULT_LOGO_CAPACITY) return -1;
+        struct baseos_lz4 lz4;
+        if (baseos_lz4_begin(&lz4, (unsigned char *)BASEOS_NATIVE_LOGO_PIXEL_ADDRESS, pixel_bytes,
+                             (const unsigned char *)BASEOS_DEFAULT_LOGO_ADDRESS,
+                             BASEOS_DEFAULT_LOGO_LZ4_BYTES)) return -1;
+        int step;
+        do { step = baseos_lz4_step(&lz4); } while (step == 1);
+        if (step || (size_t)(lz4.limit - lz4.dst) != pixel_bytes) return -1;
+        return 1;
+    }
     if (logo->magic != BASEOS_NATIVE_LOGO_MAGIC || logo->reserved ||
         logo->bytes > BASEOS_NATIVE_LOGO_CAPACITY || !logo->bytes ||
         baseos_logo_hash(bmp, logo->bytes) != logo->fnv ||
@@ -154,6 +169,8 @@ static struct {
     struct baseos_panel_spi9 port;
     uint64_t since, wait;
     const struct baseos_native_logo *logo;
+    uint32_t pixel_fnv;
+    int pixel_fnv_ready;
 } job;
 
 static __attribute__((noinline)) void defer_us(uint32_t microseconds)
@@ -188,7 +205,11 @@ static void publish_record(void)
     next.panel = job.panel;
     next.logo_bytes = job.logo->bytes;
     next.logo_fnv = job.logo->fnv;
-    next.pixel_fnv = baseos_logo_hash((void *)BASEOS_NATIVE_LOGO_PIXEL_ADDRESS, (unsigned)pixel_bytes);
+    next.pixel_fnv = job.pixel_fnv_ready
+        ? job.pixel_fnv
+        : (job.logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED
+            ? BASEOS_DEFAULT_LOGO_PIXEL_FNV
+            : baseos_logo_hash((void *)BASEOS_NATIVE_LOGO_PIXEL_ADDRESS, (unsigned)pixel_bytes));
     memcpy(next.generation, baseos_generation, sizeof(next.generation));
     next.shown_ticks = native_ticks();
     next.fnv = baseos_display_hash(&next);
@@ -233,6 +254,13 @@ int baseos_early_display_poll(void)
 /* Wait out the remaining steps, with the same counter-stall bound as wait_us. */
 int baseos_early_display_finish(void)
 {
+    if (job.stage == DISPLAY_BACKLIGHT && !job.pixel_fnv_ready && job.logo) {
+        size_t pixel_bytes = BASEOS_LOGO_WIDTH * BASEOS_LOGO_HEIGHT * 4u;
+        job.pixel_fnv = job.logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED
+            ? BASEOS_DEFAULT_LOGO_PIXEL_FNV
+            : baseos_logo_hash((void *)BASEOS_NATIVE_LOGO_PIXEL_ADDRESS, (unsigned)pixel_bytes);
+        job.pixel_fnv_ready = 1;
+    }
     for (unsigned remaining = 100000000u; remaining; --remaining) {
         int state = baseos_early_display_poll();
         if (state <= 0) return state;
@@ -285,5 +313,7 @@ int baseos_early_display_start(const struct baseos_native_logo *logo)
         job.wait = 0;
     }
     job.logo = logo;
+    job.pixel_fnv = 0;
+    job.pixel_fnv_ready = 0;
     return baseos_early_display_poll() < 0 ? -1 : panel;
 }

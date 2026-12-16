@@ -568,7 +568,7 @@ int main(int argc, char **argv)
     assert(mkdtemp(temporary));
     assert(snprintf(directory, sizeof(directory), "%s", temporary) > 0);
     if (argc == 2 || argc == 3) {
-        /* The staged rcS runs the real CLI with raw files and fake hardware. */
+        /* baseos-init runs the real CLI with raw files and fake hardware. */
         startup_fixture = 1;
         initialize();
         gpu_missing = getenv("HEALTH_MODEL_GPU_MISSING") != NULL;

@@ -31,14 +31,24 @@ void baseos_checkpoint(struct blk_desc *card, u32 stage) {
     result[127]=hash(result,508);
 }
 void baseos_early_mmc(void) {
+    u64 spl_started;
+    asm volatile("mrs %0, cntpct_el0" : "=r"(spl_started));
     baseos_raw_adopt();
+    extern void baseos_panel_early_start(void);
+    extern void baseos_panel_early_advance(void);
+    extern int baseos_boost_cpu_clock(void);
+    baseos_panel_early_start();
+    (void)baseos_boost_cpu_clock();
     if (mmc_initialize(NULL)) fail();
+    baseos_panel_early_advance();
     struct mmc *mmc=find_mmc_device(0);
     if (!mmc || mmc_init(mmc)) fail();
+    baseos_panel_early_advance();
     struct blk_desc *card=mmc_get_blk_desc(mmc);
     u64 level;asm volatile("mrs %0, CurrentEL":"=r"(level));
     result[35]=level;result[8]=result[10]=ticks();
     result[36]=mmc->clock;result[37]=mmc->bus_width;result[46]=16;
+    result[48]=(u32)spl_started;result[49]=(u32)(spl_started>>32);
     extern int baseos_vendor_handoff(struct blk_desc *,u32 *,const u8 *);
     baseos_vendor_handoff(card,result,NULL);
     fail();
