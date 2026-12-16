@@ -1199,7 +1199,7 @@ static int run_sysinit(void)
         /* Scan TF1 synchronously for baseos.conf, *.bosupd, and startup_sound.wav
          * so updated credentials/headphone_pop_fix take effect immediately and
          * TF1 updates never run concurrently with a frontend. */
-        int has_upd = card_mounted && has_extension_file("/mnt/sdcard", ".bosupd");
+        int has_upd = has_extension_file("/mnt/sdcard", ".bosupd");
         int has_sound = 0;
         int system_mounted = 0;
         const char *conf_path = NULL;

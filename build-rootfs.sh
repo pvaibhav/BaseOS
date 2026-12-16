@@ -170,7 +170,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   mkdir -p "$R/mnt/vendor/bin"
   printf "%s\n" "$BASEOS_MODEL_STRING" > "$R/mnt/vendor/bin/dmenu.bin"
   chmod 755 "$R/init" \
-            "$R/etc/init.d/rcS" "$R/etc/init.d/rcK" "$R/etc/init.d/dev" \
+            "$R/etc/init.d/rcK" "$R/etc/init.d/dev" \
             "$R/usr/bin/baseos-splash" "$R/usr/bin/timedatectl" \
             "$R/usr/sbin/baseos-ntp" "$R/usr/sbin/baseos-ntp-notify" \
             "$R/usr/sbin/frontend-session" "$R/usr/sbin/systemctl" \
@@ -189,7 +189,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   ln -s /run/shadow "$R/etc/shadow"
   # Guard: every boot-critical script must be executable (a non-exec script is
   # skipped by its `[ -x ]` guard and fails silently — cost us one flash).
-  for s in /init /etc/init.d/rcS /etc/init.d/rcK /usr/sbin/frontend-session \
+  for s in /init /etc/init.d/rcK /usr/sbin/frontend-session \
            /usr/bin/baseos-splash /usr/bin/timedatectl \
            /usr/sbin/baseos-ntp /usr/sbin/baseos-ntp-notify \
            /usr/sbin/expand-storage /usr/sbin/baseos-update /usr/sbin/systemctl \
@@ -273,6 +273,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   chmod 755 "$R/usr/sbin/native-health"
   cp /tools/baseos-init "$R/usr/sbin/baseos-init"
   chmod 755 "$R/usr/sbin/baseos-init"
+  [ -x "$R/usr/sbin/baseos-init" ] || { echo "FATAL: /usr/sbin/baseos-init is not executable in rootfs"; exit 1; }
   # Read-only register view for baseos-diag (RTC pair, watchdog, panel strap).
   cp /tools/baseos-regs "$R/usr/sbin/baseos-regs"
   chmod 755 "$R/usr/sbin/baseos-regs"

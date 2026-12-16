@@ -1,7 +1,8 @@
-"""Execute rcS with the real health CLI and modeled hardware in a disposable chroot."""
+"""Execute baseos-init with the real health CLI and modeled hardware in a disposable chroot."""
 import argparse
 import ast
 import struct
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def display_record(panel, generation=GENERATION, blank=False):
 
 def boot_fixture(args, *, native=True, **env):
     boot = Boot(**env)
-    boot.write("etc/init.d/rcS", args.rcs.read_bytes(), executable=True)
+    boot.write("usr/sbin/baseos-init", args.init.read_bytes(), executable=True)
     if env.get("UPDATE_REBOOT_AT") == "apply":
         boot.write("mnt/sdcard/update.bosupd", "placeholder\n")
     boot.write("test/native-health-model", args.helper.read_bytes(), executable=True)
@@ -54,11 +55,23 @@ while [ ! -e /run/release-charger ]; do /test/busybox sleep 0.01; done
 
 
 def assert_blocked(boot, before_charger=False):
-    boot.await_call("bin/sleep 60")
+    if before_charger:
+        boot.await_call("usr/sbin/native-health --accept-charger")
+        time.sleep(0.15)
+    else:
+        log = boot.root / "data/baseos-boot.log"
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            if log.exists() and "failed its health check:" in log.read_text():
+                break
+            if boot.proc.poll() is not None:
+                break
+            time.sleep(0.01)
+        assert log.exists() and "failed its health check:" in log.read_text(), boot.calls()
     assert boot.proc.poll() is None
     calls = boot.calls()
     assert "baseos-update" not in calls, calls
-    assert " -t vfat " not in calls and " -t exfat " not in calls, calls
+    assert "expand-storage" not in calls and "usb-storage-mode" not in calls, calls
     assert "hwclock" not in calls and "rfkill" not in calls and "bin/ip " not in calls, calls
     if before_charger:
         assert "baseos-charger" not in calls and "insmod" not in calls, calls
@@ -66,15 +79,19 @@ def assert_blocked(boot, before_charger=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rcs", type=Path, required=True)
+    parser.add_argument("--init", type=Path, required=True)
+    parser.add_argument("--init-src", type=Path, required=True)
     parser.add_argument("--helper", type=Path, required=True)
     args = parser.parse_args()
-    source = args.rcs.read_text()
-    assert source.index("mali_kbase.ko") < source.index("native-health --accept 2>&1")
-    assert source.index("/dev/mmcblk0p6 /data") < source.index("native-health --accept 2>&1")
-    assert source.index("native-health --accept 2>&1") < source.index("baseos-update boot-check")
-    assert source.index("native-health --accept 2>&1") < source.index("baseos-update apply")
-    assert source.index("native-health --accept-charger") < source.index("while ! /usr/sbin/baseos-charger")
+    source = args.init_src.read_text()
+    sysinit = source[source.index("static int run_sysinit(void)"):source.index("/* --- Fast normal-boot frontend handoff")]
+    assert sysinit.index("mali_kbase.ko") < sysinit.index("accept_native_boot_finish(health_pid, health_rd);")
+    assert sysinit.index("/dev/mmcblk0p6") < sysinit.index("accept_native_boot_finish(health_pid, health_rd);")
+    assert sysinit.index("accept_native_boot_finish(health_pid, health_rd);") < sysinit.index("maybe_expand_storage();")
+    assert sysinit.index("accept_native_boot_finish(health_pid, health_rd);") < sysinit.index("mount_frontend_card(")
+    assert sysinit.index("accept_native_boot_finish(health_pid, health_rd);") < sysinit.index('"/usr/sbin/baseos-update", "boot-check"')
+    assert sysinit.index("accept_native_boot_finish(health_pid, health_rd);") < sysinit.index('"/usr/sbin/baseos-update", "apply"')
+    assert sysinit.index("--accept-charger") < sysinit.index("/usr/sbin/baseos-charger")
 
     for reboot_at in ("boot-check", "apply"):
         boot = boot_fixture(args, mode="0", UPDATE_REBOOT_AT=reboot_at)
@@ -257,7 +274,7 @@ def main():
         )
         boot.start()
         assert boot.proc.wait(timeout=4) == 0, boot.calls()
-        log_text = boot.read("tmp/baseos-boot.log")
+        log_text = boot.read("data/baseos-boot.log")
         assert "wake DRAM sync failed: readback mismatch" in log_text, log_text
     finally:
         boot.close()

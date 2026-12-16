@@ -1,4 +1,4 @@
-"""Exercise rcS's actual asynchronous WiFi block with simulated kernel events.
+"""Exercise baseos-wifi-init's asynchronous WiFi logic with simulated kernel events.
 
 A fake /proc/uptime advances with every sleep, so the power-off hold logic is
 exercised deterministically while the stale-card timing tests keep real time.
