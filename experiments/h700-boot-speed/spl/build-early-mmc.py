@@ -176,7 +176,8 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
                    f"#define BASEOS_IMAGE_SECTOR {native_manifest['boot_partition_lba'] + 48 * 2048}ul\n")
         (arch / "native-generated.h").write_text(header)
         makefile.write_text(makefile.read_text().replace("baseos_vendor_handoff.o baseos_fdt_stamp.o",
-            "baseos_vendor_handoff.o native-cache.o native-cache-off.o"))
+            "baseos_vendor_handoff.o native-cache.o native-cache-off.o") +
+            "\nifdef CONFIG_XPL_BUILD\nCFLAGS_baseos_vendor_handoff.o += -march=armv8-a+crc\nendif\n")
         (output / "native-loader.json").write_text(json.dumps(native_manifest, indent=2) + "\n")
     if raw_capsule:
         assert native_manifest["persistent_boot"]["version"] == 2 and native_manifest["raw_capsule"]["mode"] == "raw-capsule-outer-commit-inner-adopt"

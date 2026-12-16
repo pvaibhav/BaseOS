@@ -3,7 +3,9 @@
 #include <blk.h>
 #include <asm/global_data.h>
 #include <asm/io.h>
+#include <asm/arch/clock.h>
 #include <asm/arch/pmic_bus.h>
+#include <linux/delay.h>
 #include <linux/string.h>
 #include "native-handoff.h"
 #include "native-generated.h"
@@ -63,6 +65,24 @@ static void baseos_vendor_pll_power(void)
         void *reg = (void *)(0x03001000ul + offsets[i]);
         writel(readl(reg) | BIT(31), reg);
     }
+}
+
+static u32 crc32_hw(const u8 *bytes, u32 size)
+{
+    u32 crc = 0xffffffffu;
+    while (size && ((uintptr_t)bytes & 7u)) {
+        asm volatile("crc32b %w0, %w0, %w1" : "+r"(crc) : "r"((u32)*bytes++));
+        size--;
+    }
+    const u64 *words = (const u64 *)bytes;
+    u32 qwords = size >> 3;
+    for (u32 i = 0; i < qwords; i++)
+        asm volatile("crc32x %w0, %w0, %x1" : "+r"(crc) : "r"(words[i]));
+    bytes += qwords << 3;
+    size &= 7u;
+    while (size--)
+        asm volatile("crc32b %w0, %w0, %w1" : "+r"(crc) : "r"((u32)*bytes++));
+    return ~crc;
 }
 
 static u32 fnv(const u8 *bytes, unsigned int size)
@@ -227,6 +247,9 @@ static void panel_advance(void)
     }
 }
 
+void baseos_panel_early_start(void) { panel_start(); }
+void baseos_panel_early_advance(void) { panel_advance(); }
+
 static void panel_publish(void)
 {
     for (unsigned int remaining = 100000000u; remaining && panel_sequence.step &&
@@ -286,6 +309,16 @@ static void load_boot_logo(struct blk_desc *card)
     struct baseos_native_logo *logo = (void *)BASEOS_NATIVE_LOGO_RECORD_ADDRESS;
     memset(logo, 0, sizeof(*logo));
     const struct baseos_logo_io io = {card, logo_read};
+    static const uint32_t sample_secs[4] = BASEOS_DEFAULT_LOGO_SAMPLE_SECS;
+    static const uint32_t sample_crcs[4] = BASEOS_DEFAULT_LOGO_SAMPLE_CRCS;
+    if (baseos_logo_match_default(&io, BASEOS_LOGO_PARTITION_SECTOR, BASEOS_LOGO_PARTITION_SECTORS,
+                                  BASEOS_DEFAULT_LOGO_BYTES, sample_secs, sample_crcs, crc32_hw)) {
+        logo->bytes = BASEOS_DEFAULT_LOGO_BYTES;
+        logo->fnv = BASEOS_DEFAULT_LOGO_FNV;
+        asm volatile("dmb sy" ::: "memory");
+        logo->magic = BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED;
+        return;
+    }
     uint32_t bytes = 0;
     unsigned char *bmp = (void *)BASEOS_NATIVE_LOGO_BMP_ADDRESS;
     if (!baseos_logo_file(&io, BASEOS_LOGO_PARTITION_SECTOR, BASEOS_LOGO_PARTITION_SECTORS,
@@ -294,6 +327,24 @@ static void load_boot_logo(struct blk_desc *card)
     logo->fnv = baseos_logo_hash(bmp, bytes);
     asm volatile("dmb sy" ::: "memory");
     logo->magic = BASEOS_NATIVE_LOGO_MAGIC;
+}
+
+int baseos_boost_cpu_clock(void)
+{
+    u8 val = 0;
+    if (pmic_bus_init()) return -1;
+    if (pmic_bus_read(0x83, &val)) return -1;
+    /* AXP2202 DCDC1 = VDD-CPU: 500 mV + 66 * 10 mV = 1160 mV, matching the
+     * stock 1512 MHz OPP max across all H700 silicon bins (a1/b1/b0).
+     * Preserve bit 7 (DVM ramp control). */
+    u8 target = (u8)((val & 0x80u) | 0x42u);
+    if (val != target) {
+        if (pmic_bus_write(0x83, target)) return -1;
+        if (pmic_bus_setbits(0x80, BIT(0))) return -1;
+        udelay(500);
+    }
+    clock_set_pll1(1512000000u);
+    return 0;
 }
 
 int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
@@ -306,6 +357,10 @@ int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
 #endif
     u64 level, started, reading, loaded;
     asm volatile("mrs %0, CurrentEL; mrs %1, cntpct_el0" : "=r"(level), "=r"(started));
+#ifdef BASEOS_RAW_CAPSULE
+    u64 spl_started = ((u64)result[49] << 32) | result[48];
+    if (spl_started && spl_started < started) started = spl_started;
+#endif
     if (level != 12 || result[46] != 16) return -1;
     baseos_checkpoint(card, 30);
     baseos_dram_power = 1;
@@ -315,6 +370,8 @@ int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
         baseos_dram_cache_sector[4] == 131072u)
         baseos_set_cached_dram(&baseos_dram_cache_sector[14]);
     sunxi_board_init();
+    (void)baseos_boost_cpu_clock();
+    panel_advance();
     unsigned int boot_reason, boot_reason_source;
     if (baseos_native_bootreason(&boot_reason, &boot_reason_source)) return -1;
     baseos_vendor_pll_power();
@@ -328,14 +385,13 @@ int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
     struct baseos_native_display *display = (void *)BASEOS_NATIVE_DISPLAY_ADDRESS;
     memset(display, 0, sizeof(*display));
     memset((void *)BASEOS_NATIVE_PANEL_ADDRESS, 0, sizeof(struct baseos_native_panel));
-    memset(&panel_sequence, 0, sizeof(panel_sequence));
-    /* Start panel power/reset ahead of all reads so fixed and strapped models alike
-     * finish the 195 ms GPIO sequence and begin SPI9 init while reading image.bin. */
+    /* Start panel power/reset ahead of all reads if not already started in early-mmc. */
     panel_start();
+    panel_advance();
     load_boot_logo(card);
     u8 *package = (void *)0x42e00000;
     if (!read_polled(card, BASEOS_FIRMWARE_SECTOR, BASEOS_FIRMWARE_BYTES / 512, package) ||
-        fnv(package, BASEOS_FIRMWARE_BYTES) != BASEOS_FIRMWARE_FNV) return -1;
+        crc32_hw(package, BASEOS_FIRMWARE_BYTES) != BASEOS_FIRMWARE_CRC32) return -1;
     for (unsigned i = 0; i < ARRAY_SIZE(baseos_firmware_extents); i++) {
         const struct baseos_firmware_extent *item = &baseos_firmware_extents[i];
         if (item->offset > BASEOS_FIRMWARE_BYTES || item->bytes > BASEOS_FIRMWARE_BYTES - item->offset) return -1;
@@ -344,7 +400,7 @@ int baseos_vendor_handoff(struct blk_desc *card, u32 *result, const u8 *stock)
     panel_stream_stage();
     panel_advance();
     if (!read_polled(card, BASEOS_IMAGE_SECTOR, BASEOS_IMAGE_BYTES / 512, (void *)BASEOS_NATIVE_IMAGE_ADDRESS) ||
-        fnv((void *)BASEOS_NATIVE_IMAGE_ADDRESS, BASEOS_IMAGE_BYTES) != BASEOS_IMAGE_FNV) return -1;
+        crc32_hw((void *)BASEOS_NATIVE_IMAGE_ADDRESS, BASEOS_IMAGE_BYTES) != BASEOS_IMAGE_CRC32) return -1;
     asm volatile("mrs %0, cntpct_el0" : "=r"(loaded));
     panel_publish();
     baseos_checkpoint(card, 32);

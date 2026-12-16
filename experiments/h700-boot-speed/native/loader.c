@@ -151,7 +151,8 @@ __attribute__((noinline)) int baseos_native_display_state(void)
     const struct baseos_native_record *record = (void *)BASEOS_NATIVE_RECORD_ADDRESS;
     const struct baseos_native_logo *logo = (void *)BASEOS_NATIVE_LOGO_RECORD_ADDRESS;
     int blank = !logo->magic && !logo->bytes && !logo->fnv && !logo->reserved;
-    if ((!blank && logo->magic != BASEOS_NATIVE_LOGO_MAGIC) || logo->reserved ||
+    int embedded = logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED;
+    if ((!blank && logo->magic != BASEOS_NATIVE_LOGO_MAGIC && !embedded) || logo->reserved ||
         (BASEOS_PANEL_RULE < 2 && display->panel != BASEOS_PANEL_RULE) ||
         display->logo_bytes != logo->bytes || display->logo_fnv != logo->fnv ||
         display->shown_ticks < record->loaded_ticks || display->shown_ticks > native_ticks()) return -1;
@@ -218,8 +219,10 @@ __attribute__((noinline)) int baseos_prepare_logo(void *tree)
     if (early <= 0) return -1;
     const struct baseos_native_logo *logo = (void *)BASEOS_NATIVE_LOGO_RECORD_ADDRESS;
     const unsigned char *bmp = (void *)BASEOS_NATIVE_LOGO_BMP_ADDRESS;
-    unsigned columns = logo->bytes ? baseos_logo_le32(bmp + 18) : BASEOS_LOGO_WIDTH;
-    unsigned rows = logo->bytes ? baseos_logo_le32(bmp + 22) : BASEOS_LOGO_HEIGHT;
+    unsigned columns = !logo->bytes || logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED
+        ? BASEOS_LOGO_WIDTH : baseos_logo_le32(bmp + 18);
+    unsigned rows = !logo->bytes || logo->magic == BASEOS_NATIVE_LOGO_MAGIC_EMBEDDED
+        ? BASEOS_LOGO_HEIGHT : baseos_logo_le32(bmp + 22);
     if (rows >> 31) rows = 0u - rows;
     unsigned left = (BASEOS_LOGO_WIDTH - columns) / 2, top = (BASEOS_LOGO_HEIGHT - rows) / 2;
     char description[72];

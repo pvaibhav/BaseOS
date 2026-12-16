@@ -32,10 +32,30 @@ static inline int baseos_logo_pixels(const unsigned char *bmp, uint32_t bytes,
     if (columns != width || rows != height)
         for (uint32_t i = 0; i < width * height; ++i) pixels[i] = 0;
     for (uint32_t y = 0; y < rows; y++) {
-        const unsigned char *row = bmp + offset + (top_down ? y : rows - 1 - y) * stride;
-        for (uint32_t x = 0; x < columns; x++) {
-            const unsigned char *p = row + x * 3;
-            pixels[(top + y) * width + left + x] = 0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+        const unsigned char *p = bmp + offset + (top_down ? y : rows - 1 - y) * stride;
+        uint32_t *dst = pixels + (top + y) * width + left;
+        uint32_t x = 0;
+        while (x < columns && ((uintptr_t)p & 3u) != 0) {
+            *dst++ = 0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+            p += 3;
+            x++;
+        }
+        const uint32_t *wp = (const uint32_t *)p;
+        while (x + 4 <= columns) {
+            uint32_t w0 = wp[0], w1 = wp[1], w2 = wp[2];
+            dst[0] = 0xff000000u | (w0 & 0x00ffffffu);
+            dst[1] = 0xff000000u | (w0 >> 24) | ((w1 & 0x0000ffffu) << 8);
+            dst[2] = 0xff000000u | (w1 >> 16) | ((w2 & 0x000000ffu) << 16);
+            dst[3] = 0xff000000u | (w2 >> 8);
+            wp += 3;
+            dst += 4;
+            x += 4;
+        }
+        p = (const unsigned char *)wp;
+        while (x < columns) {
+            *dst++ = 0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+            p += 3;
+            x++;
         }
     }
     return 1;
