@@ -10,11 +10,15 @@ stays unchanged, and the helper writes validation results to
 `work/<target>/gpu-strip-report.json`.
 
 The optimised module ships in the rootfs and through normal `.bosupd` updates.
-The [boot files](12-kernel-gzip.md) are a separate optimisation. They change
-how the kernel is stored, drop the vendor initramfs, add three kernel arguments,
-switch off serial output in boot0 and U-Boot, and leave five USB host
-controllers for a module to start. The unpacked kernel stays the same.
 `tests/test-strip-gpu-module.py` covers the stripping checks.
+
+Startup speed also comes from the [fast native boot loader](12-kernel-gzip.md)
+(which starts panel setup while reading the card, unpacks an LZ4 copy of the
+unchanged vendor kernel, and defers five USB host controllers and the Wi-Fi
+SDIO host until userspace), keeping `/` read-only on 1.6.x, and serving
+[`/usr/lib` from an LZ4 squashfs image](01-rootfs-and-init.md#the-usrlib-image)
+so frontends read far fewer bytes from the SD card before drawing their first
+frame.
 
 ## Measuring startup
 

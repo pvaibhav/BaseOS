@@ -1,0 +1,170 @@
+#!/bin/sh
+# Thin CLI helper for /sys/kernel/baseos_panel/ (h700_panel_refresh.ko).
+# Frontends should read/write the sysfs nodes directly for lowest latency;
+# this helper provides convenient Hz formatting, limits inspection, and
+# access to the interactive binary-search panel calibrator.
+set -eu
+
+SYSFS="${BASEOS_PANEL_SYSFS:-/sys/kernel/baseos_panel}"
+
+usage() {
+	cat >&2 <<'EOF'
+usage:
+  baseos-refresh [get] [--mhz]
+  baseos-refresh set <hz|stock> [--mhz] [--unsafe] [--revert-ms <ms>]
+  baseos-refresh confirm
+  baseos-refresh reset
+  baseos-refresh limits
+  baseos-refresh status | info
+  baseos-refresh calibrate [options...]
+EOF
+	exit 2
+}
+
+require_sysfs() {
+	if [ ! -d "$SYSFS" ] || [ ! -r "$SYSFS/refresh_mhz" ]; then
+		echo "baseos-refresh: $SYSFS unavailable (is h700_panel_refresh.ko loaded?)" >&2
+		exit 1
+	fi
+}
+
+fmt_hz() {
+	mhz=$1
+	printf '%d.%03d\n' $((mhz / 1000)) $((mhz % 1000))
+}
+
+# Parse a positive Hz string like "60", "59.73", "59.727", or "59.7275" into
+# rounded integer millihertz using pure POSIX shell arithmetic (no awk/bc).
+parse_hz_to_mhz() {
+	raw=$1
+	case "$raw" in
+		''|*[!0-9.]*|*.*.*) return 1 ;;
+	esac
+	whole=${raw%%.*}
+	if [ "$whole" = "$raw" ]; then
+		frac=
+	else
+		frac=${raw#*.}
+	fi
+	[ -n "$whole" ] || whole=0
+	# Strip leading zeros from whole part to avoid octal interpretation.
+	while [ "${whole#0}" != "$whole" ] && [ "${#whole}" -gt 1 ]; do
+		whole=${whole#0}
+	done
+	# Pad/round fractional part to 3 decimal digits.
+	f4="${frac}0000"
+	d1=$(printf '%s' "$f4" | cut -c1)
+	d2=$(printf '%s' "$f4" | cut -c2)
+	d3=$(printf '%s' "$f4" | cut -c3)
+	d4=$(printf '%s' "$f4" | cut -c4)
+	frac_mhz=$((d1 * 100 + d2 * 10 + d3))
+	if [ "$d4" -ge 5 ]; then
+		frac_mhz=$((frac_mhz + 1))
+	fi
+	printf '%d\n' $((whole * 1000 + frac_mhz))
+}
+
+cmd="${1:-get}"
+[ "$#" -eq 0 ] || shift
+
+case "$cmd" in
+	get)
+		as_mhz=0
+		while [ "$#" -gt 0 ]; do
+			case "$1" in
+				--mhz) as_mhz=1 ;;
+				*) usage ;;
+			esac
+			shift
+		done
+		require_sysfs
+		read -r cur < "$SYSFS/refresh_mhz"
+		if [ "$as_mhz" -eq 1 ]; then
+			printf '%s\n' "$cur"
+		else
+			fmt_hz "$cur"
+		fi
+		;;
+	set)
+		[ "$#" -ge 1 ] || usage
+		val=$1
+		shift
+		as_mhz=0
+		unsafe=0
+		revert_ms=
+		while [ "$#" -gt 0 ]; do
+			case "$1" in
+				--mhz) as_mhz=1 ;;
+				--unsafe) unsafe=1 ;;
+				--revert-ms)
+					[ "$#" -ge 2 ] || usage
+					revert_ms=$2
+					shift
+					;;
+				*) usage ;;
+			esac
+			shift
+		done
+		require_sysfs
+		if [ "$val" = stock ] || [ "$val" = reset ] || [ "$val" = 0 ]; then
+			echo 1 > "$SYSFS/reset"
+			exit 0
+		fi
+		if [ "$as_mhz" -eq 1 ]; then
+			case "$val" in
+				''|*[!0-9]*) echo "baseos-refresh: invalid millihertz: $val" >&2; exit 2 ;;
+			esac
+			target_mhz=$val
+		else
+			if ! target_mhz=$(parse_hz_to_mhz "$val"); then
+				echo "baseos-refresh: invalid refresh rate: $val" >&2
+				exit 2
+			fi
+		fi
+		if [ "$unsafe" -eq 1 ]; then
+			echo 1 > "$SYSFS/allow_unsafe"
+		fi
+		if [ -n "$revert_ms" ]; then
+			echo "$revert_ms" > "$SYSFS/revert_ms"
+		fi
+		if ! echo "$target_mhz" > "$SYSFS/refresh_mhz" 2>/dev/null; then
+			read -r cur_min < "$SYSFS/min_mhz"
+			read -r cur_max < "$SYSFS/max_mhz"
+			echo "baseos-refresh: rejected ${target_mhz} mHz (allowed: ${cur_min}..${cur_max} mHz; pass --unsafe to unlock)" >&2
+			exit 1
+		fi
+		;;
+	confirm)
+		require_sysfs
+		echo 0 > "$SYSFS/revert_ms"
+		;;
+	reset)
+		require_sysfs
+		echo 0 > "$SYSFS/allow_unsafe" 2>/dev/null || :
+		echo 1 > "$SYSFS/reset"
+		;;
+	limits)
+		require_sysfs
+		read -r stock < "$SYSFS/stock_mhz"
+		read -r smin < "$SYSFS/safe_min_mhz"
+		read -r smax < "$SYSFS/safe_max_mhz"
+		read -r cmin < "$SYSFS/min_mhz"
+		read -r cmax < "$SYSFS/max_mhz"
+		read -r uflg < "$SYSFS/allow_unsafe"
+		printf 'STOCK_MHZ=%s\nSAFE_MIN_MHZ=%s\nSAFE_MAX_MHZ=%s\nMIN_MHZ=%s\nMAX_MHZ=%s\nALLOW_UNSAFE=%s\n' \
+			"$stock" "$smin" "$smax" "$cmin" "$cmax" "$uflg"
+		;;
+	status|info)
+		require_sysfs
+		cat "$SYSFS/info"
+		;;
+	calibrate)
+		exec /usr/sbin/baseos-refresh-calibrate "$@"
+		;;
+	-h|--help|help)
+		usage
+		;;
+	*)
+		usage
+		;;
+esac

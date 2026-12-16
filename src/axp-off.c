@@ -13,14 +13,25 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <time.h>
 #include <unistd.h>
 
-#define DRIVER_SUBPATH  "/bus/i2c/drivers/axp20x-i2c"
-#define EXPECT_ADDR     0x34
-#define REG             0x27   /* the only register this program will ever touch */
+#define DRIVER_SUBPATH    "/bus/i2c/drivers/axp20x-i2c"
+#define EXPECT_ADDR       0x34
+#define REG_PWROFF_EN     0x22   /* power-off enable control */
+#define REG               0x27   /* software power-off / reset control */
+#define REG_IRQ_EN_FIRST  0x40
+#define REG_IRQ_EN_LAST   0x44
+#define REG_IRQ_ST_FIRST  0x48
+#define REG_IRQ_ST_LAST   0x4C
 
-#define SOFT_PWROFF   (1 << 0)
-#define RESTART       (1 << 1)   /* masked off every write — never set this */
+/* PWROFF_EN: bit3 LDO over-current + bit1 long-press power-off; bit0 cleared
+ * so button events power off instead of restarting. */
+#define PWROFF_EN_VALUE   0x0A
+/* Plain store of bit0 (SOFT_PWROFF) also clears bit1 (RESTART) and bit3
+ * (PWROK pull-low restart, left set by stock firmware, which otherwise bounces
+ * the SoC straight back on as the rails collapse). */
+#define SOFT_PWROFF_VALUE 0x01
 
 /* Kernel/DT identification, not a silicon ID. Only add measured parts. */
 static const char *const KNOWN_PARTS[] = { "axp2202" };
@@ -85,9 +96,8 @@ static int part_is_known(const char *part)
 
 /* One adapter-locked transfer: a kernel regmap access must not change the
  * register pointer between selecting REG and reading its value. */
-static int rd(int fd, unsigned char *out)
+static int rd_reg(int fd, unsigned char reg, unsigned char *out)
 {
-	unsigned char reg = REG;
 	struct i2c_msg msgs[] = {
 		{ .addr = EXPECT_ADDR, .len = 1, .buf = &reg },
 		{ .addr = EXPECT_ADDR, .flags = I2C_M_RD, .len = 1, .buf = out },
@@ -100,6 +110,51 @@ static int rd(int fd, unsigned char *out)
 	if (n >= 0)
 		errno = EIO;
 	return -1;
+}
+
+static int rd(int fd, unsigned char *out)
+{
+	return rd_reg(fd, REG, out);
+}
+
+static int wr(int fd, unsigned char reg, unsigned char val)
+{
+	unsigned char buf[2] = { reg, val };
+
+	if (write(fd, buf, sizeof buf) != (ssize_t)sizeof buf) {
+		fprintf(stderr, "axp-off: write 0x%02x to reg 0x%02x: %s\n",
+			val, reg, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* Mask and clear every AXP2202 interrupt before cutting power. A pending
+ * unmasked IRQ (such as the power-button edge that asked for shutdown) holds
+ * the IRQ pin low for >16 ms and powers the PMU straight back on. */
+static void quiesce_irqs(int fd, unsigned char saved_en[5], int *saved_ok)
+{
+	unsigned char reg;
+
+	*saved_ok = 1;
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++) {
+		if (rd_reg(fd, reg, &saved_en[reg - REG_IRQ_EN_FIRST]))
+			*saved_ok = 0;
+	}
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++)
+		wr(fd, reg, 0x00);
+	for (reg = REG_IRQ_ST_FIRST; reg <= REG_IRQ_ST_LAST; reg++)
+		wr(fd, reg, 0xFF);
+}
+
+static void restore_irqs(int fd, const unsigned char saved_en[5], int saved_ok)
+{
+	unsigned char reg;
+
+	if (!saved_ok)
+		return;
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++)
+		wr(fd, reg, saved_en[reg - REG_IRQ_EN_FIRST]);
 }
 
 static int volatile_fs(const char *type)
@@ -270,7 +325,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
+	val = SOFT_PWROFF_VALUE;
 
 	printf("axp-off: REG27H 0x%02x -> 0x%02x\n", cur, val);
 	if (!arm) {
@@ -280,21 +335,40 @@ int main(int argc, char **argv)
 
 	if (prepare_poweroff())
 		return 1;
-	/* Filesystem cleanup may take time; preserve the current control bits. */
+	/* Filesystem cleanup may take time; confirm the PMIC still answers before
+	 * touching any control register. */
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: final REG27H read failed; refusing power cut\n");
 		return 1;
 	}
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
 	fflush(stdout);
 
-	if (write(fd, (unsigned char[]){ REG, val }, 2) != 2)
-		fprintf(stderr, "axp-off: write REG27H: %s\n", strerror(errno));
+	{
+		unsigned char saved_en[5] = { 0 };
+		int saved_en_ok = 0;
+		unsigned char orig_pwroff_en = 0;
+		int have_pwroff_en = (rd_reg(fd, REG_PWROFF_EN, &orig_pwroff_en) == 0);
+		unsigned char next_pwroff_en = have_pwroff_en
+			? (unsigned char)((orig_pwroff_en & ~0x01u) | PWROFF_EN_VALUE)
+			: PWROFF_EN_VALUE;
 
-	/* Allow the write to take effect before the caller can restore writable
-	 * mounts or enter kernel shutdown, even if the adapter reported an error.
-	 * There is no retry of a power command. */
-	sleep(5);
+		quiesce_irqs(fd, saved_en, &saved_en_ok);
+		wr(fd, REG_PWROFF_EN, next_pwroff_en);
+		{
+			struct timespec settle = { .tv_sec = 0, .tv_nsec = 50000000 };
+			nanosleep(&settle, NULL);
+		}
+		wr(fd, REG, SOFT_PWROFF_VALUE);
+
+		/* Allow the write to take effect before the caller can restore writable
+		 * mounts or enter kernel shutdown, even if the adapter reported an error.
+		 * There is no retry of a power command. If the SoC survives, restore the
+		 * saved IRQ enables and REG22 so charger mode can still catch POWER keys. */
+		sleep(5);
+		if (have_pwroff_en)
+			wr(fd, REG_PWROFF_EN, orig_pwroff_en);
+		restore_irqs(fd, saved_en, saved_en_ok);
+	}
 	fprintf(stderr, "axp-off: still running after poweroff request\n");
 	return 1;
 }

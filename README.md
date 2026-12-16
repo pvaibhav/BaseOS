@@ -9,30 +9,40 @@ handles the hardware and starts your choice of frontend:
 
 ## Startup time
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 3.16 seconds](assets/boot-times.svg)
+![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](assets/boot-times.svg)
 
-These times include kernel loading but not frontend loading.
+These times include kernel loading but not frontend loading (measured across
+warm restarts on RG SP; `2.58 s` on RG SP and `2.61 s` on RG28XX in v1.6.0).
 
 v1.4.0 also loads NextUI about 0.7 seconds faster and Slot about 0.3 seconds
-faster.
+faster; v1.6.0 brings RG SP power-on to Slot's first frame down to about 5.1 s.
 
 ## Features
 
-- Display, sound, controls, Wi-Fi, HDMI, LEDs and deep sleep support.
-- A small system with minimal background activity.
+- Display, sound, controls, Wi-Fi, HDMI, LEDs, deep sleep, Vulkan (via Mesa
+  PanVK), supplemental USB audio drivers, smoother software PWM rumble, and
+  experimental live panel refresh-rate control (`baseos-refresh`).
+- A small, read-only root system with minimal background activity, reliable
+  reboot and poweroff, and lean OS primitives (`baseos-udevd`, static
+  `/bin/bash`) for frontend-owned PortMaster runtimes.
 - Automatic expansion to use the full SD card on first boot.
 - Updates by copying one file to your card. Games, saves and settings stay put.
-- SSH/SFTP over Wi-Fi and adb over USB, enabled by default.
-- USB storage mode to access your card from a computer.
+- SSH/SFTP over Wi-Fi and modern adb over USB (using
+  [ewdb](https://github.com/BrandonKowalski/ewdb)), enabled by default.
+- Dedicated USB storage mode to access your card from a computer.
 - Optional startup sound: put `startup_sound.wav` at the root of TF1's BASEOS
   partition. Use a short WAV clip; other formats are not supported.
 
 ## Installation and updates
 
 For a fresh install, [download your model's BaseOS release](https://github.com/pvaibhav/BaseOS/releases/latest),
-unzip its `.img.zip` and flash the `.img` to TF1. Flashing erases the card.
-Then add a frontend using TF1's visible `BASEOS` volume or a separate TF2 card.
-**Do not reformat TF1 after flashing BaseOS.** A usable TF2 card takes priority.
+unzip its `.img.zip` and flash the `.img` to TF1. Flashing erases the card. Put
+TF1 into your handheld and power it on once so BaseOS can expand the card to its
+full capacity. When the screen says **ADD FRONTEND TO SD CARD**, power off and
+copy your frontend onto TF1's visible `BASEOS` volume, or onto a separate TF2
+card. **Do not copy files to TF1 before that first boot**, as expansion formats
+the `BASEOS` partition, and **do not reformat TF1 after flashing BaseOS.** A
+usable TF2 card takes priority.
 
 Use one frontend per card. FAT32 works with all three frontends; NextUI also
 supports exFAT on TF2. Follow the
@@ -40,10 +50,15 @@ supports exFAT on TF2. Follow the
 for one-card or two-card setup.
 
 To update BaseOS, copy your model's `.bosupd` to the root of your frontend card
-and restart. Keep power connected during the v1.4.0 update's one-time startup
-optimisation, and let it finish without switching off. From v1.5.2, the new
-boot method installs at any battery level. It takes a few seconds on the first
-start after the update, while the screen shows "SPEEDING UP BOOT".
+and restart. If your card is updating from before v1.4.0, keep power connected
+(or at least 50% battery) during its one-time startup optimisation, and let it
+finish without switching off. Once that earlier startup optimisation is
+complete, the fast boot loader (v1.5.2 onward) installs at any battery level on
+the first start after updating (showing **SPEEDING UP BOOT**) and takes effect
+on the next restart. If the earlier optimisation is still waiting for power,
+connect the charger and restart. When an update changes the fast loader itself,
+the handheld may restart once automatically on its way to installing the new
+loader — just let it finish.
 
 If startup looks wrong, check `baseos-boot.log` at the root of the card. It
 says which startup ran and why.
@@ -107,8 +122,9 @@ doesn't start automatically, hold Power for 3–4 seconds. Release Power when it
 starts, but keep holding MENU until you see **"USB STORAGE: EJECT BEFORE
 RESTART"**.
 
-Eject the drive on your computer before restarting the handheld. Restart
-without holding MENU to return to normal.
+Eject the drive on your computer before restarting the handheld. USB storage
+mode turns off adb while active; restart without holding MENU to return to
+normal.
 
 ## Supported devices
 
@@ -126,10 +142,12 @@ without holding MENU to return to normal.
 
 ## How it works
 
-BaseOS uses Anbernic's bootloader, kernel and hardware drivers for H700
-handhelds, with a minimal BusyBox-based system in place of the stock Ubuntu
-userland. From version 1.3.0, BaseOS stores the kernel in compressed form to
-reduce loading work. The kernel itself is unchanged.
+BaseOS keeps Anbernic's Linux kernel and hardware drivers for H700 handhelds,
+paired with a minimal BusyBox-based system in place of the stock Ubuntu
+userland. For fast startup, release images ship a native boot loader (built from
+mainline U-Boot and a small custom loader that unpacks an LZ4 kernel) right
+beside Anbernic's stock bootloader, which stays on the card as an automatic
+fallback if anything fails. The Linux kernel itself is unchanged.
 
 Build instructions and technical documentation are in
 [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,26 +1,22 @@
 #!/bin/sh
-# Power off, with the intent recorded for rcK.
-#
-# BusyBox init runs the single `::shutdown:` action for both poweroff and
-# reboot and gives the script no way to tell them apart. rcK has to know:
-# cutting power at the PMIC is right for a poweroff and wrong for a reboot,
-# where it would silently turn a restart into a shutdown and strand
-# baseos-update after a slot flip.
-#
-# So the requester leaves a marker and rcK reads it. The default — no marker —
-# is the reboot path, because the two failures are not symmetric: a poweroff
-# that falls through merely restarts on the charger, which is the behaviour
-# this OS shipped with, while a reboot that powers off eats system updates.
-#
-# /run is tmpfs, so the marker cannot survive a boot. A poweroff interrupted
-# part way through leaves nothing for the next boot to inherit.
-#
-# This shadows the BusyBox applet of the same name via the /usr/sbin/poweroff
-# shim; build-rootfs.sh removes that symlink before the overlay is copied over
-# it. busybox is invoked by explicit path for the same reason: the bare name
-# now resolves back to the shim.
+# Safe direct poweroff with AXP2202 PMIC limbo fix. Quiesces writers and
+# persistent filesystems, records poweroff intent, and cuts power directly at
+# the PMIC via axp-off --now (masking/clearing PMIC IRQs, configuring
+# PWROFF_EN, and issuing a plain SOFT_PWROFF store that clears PWROK-restart).
+# Falls back to BusyBox poweroff -f only if axp-off cannot cut power.
 MARKER="${BASEOS_POWEROFF_MARKER:-/run/poweroff-requested}"
 BUSYBOX="${BASEOS_BUSYBOX:-/usr/bin/busybox}"
+AXP_OFF="${BASEOS_AXP_OFF:-/usr/sbin/axp-off}"
+QUIESCE="${BASEOS_POWER_QUIESCE:-/usr/share/baseos/power-quiesce.sh}"
 
+# shellcheck source=overlay/usr/share/baseos/power-quiesce.sh
+. "$QUIESCE"
+power_parse_args "$@"
 : > "$MARKER"
-exec "$BUSYBOX" poweroff "$@"
+power_quiesce
+
+if [ -x "$AXP_OFF" ]; then
+	"$AXP_OFF" --now
+fi
+
+exec "$BUSYBOX" poweroff -f

@@ -1,19 +1,28 @@
 # 00. Boot chain and partitions
 
-The vendor bootloader and kernel come from each target's prepared firmware.
-Preparation normalizes stock layouts to StockMod geometry. Image composition
-replaces the p2 bootlogo, regenerates the GPT and derives the
-[boot files](12-kernel-gzip.md). The boot files are:
+BaseOS keeps the vendor Linux kernel and hardware drivers from each target's
+prepared firmware. Preparation normalizes stock layouts to StockMod geometry,
+and image composition replaces the p2 bootlogo and regenerates the GPT.
 
-- a gzip kernel
-- one pinned U-Boot instruction that selects the existing gzip decoder
-- an empty ramdisk in place of the vendor initramfs
-- three kernel arguments
-- serial output switched off in boot0 and U-Boot
-- five USB host controllers marked for a later start
+Release images ship two boot paths side by side on the card:
 
-The unpacked kernel, the rest of the device trees and the environment stay
-unchanged.
+- **The fast native boot loader** (the default path): a small 128 KiB wrapper
+  called the **boot capsule** sits at sector 16 where the chip's BootROM looks
+  first, holding both our fast first-stage loader and a copy of stock `boot0`.
+  On normal starts it launches U-Boot's Secondary Program Loader (SPL, which
+  initializes memory and loads the next boot stage) and a small RAM-only loader
+  that starts the display early, unpacks an LZ4-compressed copy of the vendor
+  kernel, and boots Linux.
+- **The stock fallback path**: the vendor's `boot0` (embedded inside the capsule
+  and also kept at the BootROM's backup sector 512), a patched vendor U-Boot
+  package, and a gzip-compressed Android boot image with an empty ramdisk,
+  quiet serial output, and five USB host controllers deferred to a kernel
+  module. If the fast loader fails its startup health check or trips the
+  hardware watchdog, the capsule automatically hands off to this stock path.
+
+Both paths boot the exact same unpacked vendor Linux kernel. See
+[fast boot, stock fallback and migrations](12-kernel-gzip.md) for how they work
+together.
 
 The geometry below is the normalized H700 layout. `source.json` records the
 target-specific inputs and preserved-region hashes.
@@ -36,11 +45,11 @@ volume; see
 
 | # | name | start LBA | size (stock) | contents | our image |
 |---|---|---|---|---|---|
-| — | (gap) | 0–73727 | 36 MiB | protective MBR, primary GPT, boot0 and U-Boot blobs | regenerated GPT; U-Boot selector, serial output settings and checksums updated |
+| — | (gap) | 0–73727 | 36 MiB | protective MBR, primary GPT, boot0 and U-Boot blobs | regenerated GPT; release images place the boot capsule at sector 16, backup stock `boot0` at sector 512, and the recovery U-Boot package at sector 32800 |
 | 1 | `special` | 73728 | 64 MiB | vendor special (an almost-empty ext4) | verbatim, hidden |
 | 2 | `boot-resource` | 204800 | 32 MiB | vfat: `bootlogo.bmp`, `fastbootlogo.bmp`, fonts, DTBs | verbatim except `bootlogo.bmp` ([04](04-boot-splash.md)), hidden |
 | 3 | `env` | 270336 | 16 MiB | U-Boot environment (bootargs) | verbatim, hidden |
-| 4 | `boot` | 303104 | 64 MiB | Android boot image: kernel and vendor initramfs | gzip kernel, empty ramdisk, kernel arguments, original DTB, hidden |
+| 4 | `boot` | 303104 | 64 MiB | Android boot image: kernel and vendor initramfs | stock fallback gzip boot image at offset 0; release images also place the fast loader firmware at +40 MiB and its LZ4 kernel image at +48 MiB, hidden |
 | 5 | `rootfs` | **434176 or 1482752** | 7 GiB stock | Ubuntu 22.04 (4.1 GB used) | the active 512 MiB slot, hidden |
 | — | *(slot B)* | 1482752 or 434176 | — | — | **512 MiB unallocated, the update target** |
 | 6 | `UDISK` | 2531328 | 512 MiB stock | stock scratch/swap | 128 MiB ext4 for `/data` persistent state, hidden |
@@ -119,13 +128,14 @@ four things.
 
 BaseOS images replace that ramdisk with an empty archive. The kernel finds no
 `/init` in it, mounts `root=/dev/mmcblk0p5` read-only and runs the `/init` of
-the root filesystem. `rcS` then runs the filesystem check when one is due and
-remounts the root writable with the same options. See
-[boot files](12-kernel-gzip.md).
+the root filesystem. If ext4 recorded filesystem errors, `rcS` runs `e2fsck -y`
+once and logs the result while leaving `/` mounted read-only. Writable runtime
+state lives on RAM-backed tmpfs (`/run`, `/tmp`, `/var`) and persistent
+`/data`. See [boot files](12-kernel-gzip.md).
 
 A card installed by release 1.3.0 or earlier boots through the vendor initramfs
-until its first update migrates it. The root filesystem must therefore satisfy
-both paths.
+until its first update migrates it (which hands `rcS` a writable root, and
+`rcS` leaves it alone). The root filesystem must therefore satisfy both paths:
 
 - The root ext4 must have a journal. The initramfs mounts with `data=ordered`,
   and on a filesystem without a journal the kernel rejects that option with
@@ -139,9 +149,6 @@ both paths.
 - The image needs static `/dev/console` and `/dev/null` nodes. Without the
   initramfs, `/dev` is the root filesystem's own directory until `rcS` mounts
   devtmpfs.
-
-Both paths end with the root filesystem mounted read-write. We do not remount
-it read-only. See the read-only item in [06](06-status-and-lessons.md).
 
 ## 3. ext4 feature policy for the 4.9 BSP kernel
 
@@ -176,9 +183,14 @@ vendor kernel's built-in drivers.
 
 | module | role | notes |
 |---|---|---|
-| `mali_kbase.ko` | Mali-G31 GPU (`/dev/mali0`) | debug data stripped during the build; loaded in the background during `rcS` |
-| `8821cs.ko` | RTL8821CS WiFi (SDIO) | WiFi firmware embedded in the module; loaded async |
-| `rtl_btlpm.ko` | RTL8821C Bluetooth low-power handshake | loaded during early boot |
+| `mali_kbase.ko` | Mali-G31 GPU (`/dev/mali0`) | harvested from vendor; debug data stripped during build; loaded in background during `rcS` |
+| `8821cs.ko` | RTL8821CS Wi-Fi (SDIO) | harvested from vendor; firmware embedded in module; loaded async after 3.8 s |
+| `rtl_btlpm.ko` | RTL8821C Bluetooth low-power handshake | harvested from vendor; loaded in radio subshell |
+| `h700_speaker_amp.ko` | Speaker and headphone pop repair | built from source against vendor kernel; loaded before audio starts |
+| `h700_rumble_pwm.ko` | Software PWM rumble control | built from source; loaded in background after native boot acceptance |
+| `h700_late_usb.ko` | Deferred USB host controllers | built from source; starts the five USB controllers held back during early boot |
+| `h700_late_sdc1.ko` | Deferred Wi-Fi SDIO host (`sdc1`) | built from source; starts `sdc1` on Wi-Fi models right before `8821cs.ko` loads |
+| `snd-usb-audio.ko` (+ `snd-hwdep.ko`, `snd-usbmidi-lib.ko`) | USB audio class driver | built from source only for the six models whose stock kernel lacks it; loaded in background |
 
 Bluetooth controller firmware lives at `/lib/firmware/rtlbt/` (`rtlbt_fw`,
 `rtlbt_config`). `rtk_hciattach -n -s 115200 ttyS1 rtk_h5` loads it.

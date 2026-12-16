@@ -3,3 +3,6 @@ export PS1='[\u@\h \W]# '
 export TERM=vt100
 export LANG=C
 export PLATFORM=h700
+: "${XDG_CACHE_HOME:=/data/cache}"
+: "${MESA_SHADER_CACHE_MAX_SIZE:=32M}"
+export XDG_CACHE_HOME MESA_SHADER_CACHE_MAX_SIZE

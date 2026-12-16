@@ -21,7 +21,7 @@ source geometry and the configured slot sizes.
 | 1 | `special` | 73728 | 64 MiB vendor partition |
 | 2 | `boot-resource` | 204800 | 32 MiB vendor FAT, with BaseOS bootlogo |
 | 3 | `env` | 270336 | 16 MiB vendor environment |
-| 4 | `boot` | 303104 | 64 MiB vendor Android boot image |
+| 4 | `boot` | 303104 | 64 MiB: stock fallback boot image at offset 0; fast loader firmware (+40 MiB) and LZ4 kernel (+48 MiB) on release images |
 | 5 | `rootfs` | 434176 or 1482752 | Active 512 MiB slot |
 | — | Inactive slot | 1482752 or 434176 | 512 MiB unallocated extent |
 | 6 | `UDISK` | 2531328 | 128 MiB persistent `/data` |
@@ -43,7 +43,8 @@ vendor FAT `boot-resource` volume because it ignores those attributes.
 ## 3. Update payload
 
 A `.bosupd` is an uncompressed ustar archive that holds `manifest` followed by
-`rootfs.img.gz`. The manifest contains:
+`rootfs.img.gz` (and, on native-loader builds, a trailing copy of
+`baseos-update` that older updaters ignore). The manifest contains:
 
 ```text
 format=baseos-update/1
@@ -53,17 +54,36 @@ build=<build-id>
 slot-sectors=1048576
 image-size=536870912
 image-sha256=<sha256 of decompressed rootfs image>
+native-generation=<64-hex-char SHA-256, present on native-loader builds>
 ```
 
 The rootfs bytes come from the image that `build-image.sh` builds. The manifest
 hash checks the integrity of the decompressed image. Payloads are not signed.
 `build-all.sh` also prints download-file checksums for the release page.
 
-The updater replaces only the rootfs and leaves the p2 artwork alone. A rootfs
-carries the [one-time boot-file migration](12-kernel-gzip.md). On its first
-boot, the new system replaces the boot package and boot image, quiets boot0,
-starts the frontend and confirms the trial. The next ordinary boot uses the new
-files. A/B rollback does not cover those shared boot areas.
+`native-generation` ties a rootfs build to the exact fast native boot loader it
+carries (stored in `/etc/baseos/native-generation` and
+`/usr/share/baseos/native/`). The updater enforces two compatibility rules:
+
+- A card already running a native-loader release refuses any `.bosupd` that
+  lacks `native-generation`. Without it, switching slots could leave the card's
+  fast loader running a rootfs that has no matching health checker.
+- A card still running the stock bootloader *can* accept a native-loader
+  `.bosupd`; its first boot installs the fast loader automatically.
+
+The updater itself replaces only the rootfs slot and leaves p2 artwork alone.
+The new rootfs carries any needed [boot-file and fast-loader migrations](12-kernel-gzip.md).
+When updating from an older stock-loader card, the first boot installs the
+updated boot files (requiring external power or at least 50% battery if the
+earlier v1.4.0 boot-pair migration has not run yet) and then the fast loader
+(`SPEEDING UP BOOT`), confirms the update, and starts the frontend; the new
+fast loader runs on the next restart. If that prerequisite boot-pair step is
+deferred for low battery, the fast loader install waits until you connect power
+and restart. When updating between two different fast-loader generations, the
+old fast loader starts the new rootfs once, `native-health` sees the generation
+mismatch and lets the hardware watchdog reboot into the stock fallback loader,
+and that stock boot installs the new fast loader before handing off to the
+frontend. A/B rootfs rollback does not cover those shared boot areas.
 
 ## 4. Selection and application
 
@@ -73,11 +93,11 @@ volume. USB-storage mode skips scanning, including manual `apply` and `status`
 calls.
 
 The updater selects the first applicable payload in directory and glob order.
-A payload must match the target and slot geometry, and must be newer than the
-running version or the same version with a different build. Its image hash must
-not already appear in `/data/update/history`. Selection does not jump straight
-to the highest version. `baseos-update status` reports whether each candidate
-is eligible.
+A payload must match the target, slot geometry, and native-loader compatibility
+rules above, and must be newer than the running version or the same version
+with a different build. Its image hash must not already appear in
+`/data/update/history`. Selection does not jump straight to the highest
+version. `baseos-update status` reports whether each candidate is eligible.
 
 The updater then:
 

@@ -36,9 +36,13 @@ are:
 - dual-role USB-C wiring with PMU VBUS detection and no useful ID GPIO.
 
 The prepared H700 targets configure the sunxi manager as dual-role OTG, and BaseOS
-keeps that policy. Linux does not receive the DTB inside Android boot partition
-p4. The live tree comes from the checksummed `sunxi-package` beside U-Boot.
-BaseOS changes neither copy.
+keeps that policy on both boot paths. On stock fallback boots, Linux receives
+the device tree from the checksummed `sunxi-package` beside U-Boot (not the DTB
+inside Android boot partition p4); on fast native boots, it receives the device
+tree prepared by the native loader in `image.bin`. BaseOS defers five separate
+[USB host controllers](12-kernel-gzip.md#why-some-usb-and-wi-fi-controllers-start-later)
+until userspace startup, but leaves `usbc0`'s dual-role OTG configuration
+unchanged.
 
 At runtime, bind the configfs gadget to the always-present UDC and leave the
 sunxi manager in auto mode. Do not use its role-control sysfs files:
@@ -56,32 +60,42 @@ Userspace cannot safely override that kernel decision.
 ## Gadget and daemon
 
 The configfs gadget contains one FunctionFS adb interface (`ff/42/01`) with Google
-VID/PID `18d1:4e42`. The build uses a pinned, static Android 4.2.2 `adbd` with the
-Debian and Buildroot non-Android patches plus two local policies:
+VID/PID `18d1:4e42`. The build uses a pinned, static pure-Go `ewdbd`
+([ewdb](https://github.com/BrandonKowalski/ewdb)) compiled from source with
+vendored modules. It speaks the current adb protocol (`shell_v2` with real exit
+codes and split stdout/stderr, `exec`, `sync`, `forward`, `reverse`) while keeping
+the same BaseOS security posture:
 
-- stay root, matching the current root/root development-access setup;
-- remove the TCP 5555 transport fallback, leaving USB as the only externally
-  reachable transport.
+- stays root, matching the current root/root development-access setup;
+- serves USB FunctionFS only, with no TCP 5555 listener (`adb tcpip` refuses
+  cleanly without dropping the USB session).
 
-The daemon still owns its private smart socket on `127.0.0.1:5037`, so
-`usb-gadget-adb` brings up loopback before launching it. FunctionFS cannot bind until
-`adbd` has supplied its descriptors, so the script runs one bounded initial UDC
-bind loop. That loop handles boot ordering. It does not handle reconnects.
+`build-rootfs.sh` installs `/usr/sbin/ewdbd`, `ewdb-*` tool symlinks in `/usr/bin`
+(`getprop`, `logcat`, `input`, `screencap`, `bugreportz`), and a per-target
+`/etc/ewdbd.conf` (persistently overridable at `/data/ewdb/ewdbd.conf`).
+`usb-gadget-adb` brings up loopback (`lo`) so `adb forward`/`reverse` TCP
+transports can reach `127.0.0.1`. FunctionFS cannot bind until `ewdbd` has
+supplied its descriptors and `ep1` appears, so the script runs one bounded initial
+UDC bind loop. That loop handles boot ordering. It does not handle reconnects.
 
 ## Disconnect and reconnect
 
 On VBUS loss the vendor manager clears `usb_gadget/g1/UDC`. Rebinding cannot
-reliably restore access because a later attach may select host role. Restart
-with the cable connected to restore peripheral access. BaseOS keeps stock
-OTG support and does not run a resident reconnect watcher.
+reliably restore access because a later attach may select host role. `ewdbd`'s
+own `soft_connect` recovery handles host-side disconnects while the gadget
+stays bound, but stops once `g1/UDC` is cleared and does not rebind it.
+Restart with the cable connected to restore peripheral access. BaseOS keeps
+stock OTG support and does not run a resident reconnect watcher.
 
 Configfs attribute sizes are synthetic. To check whether the gadget is bound,
 read the contents of `g1/UDC`.
 
 ## Mass-storage maintenance mode
 
-The gadget supports adb and writable mass storage together. Root adb stays
-usable during storage mode unless `/data/no-adb` disables it.
+USB-storage mode exposes a single mass-storage function with adb (`ewdbd` and
+FunctionFS) disabled. Keeping storage mode non-composite avoids Windows
+composite-gadget enumeration issues and prevents adb reconnect handling from
+touching a mounted volume.
 
 The real frontend volume cannot be shared live. BaseOS normally mounts it and runs
 the frontend from it, and simultaneous writable access by Linux and a USB host risks
@@ -102,16 +116,23 @@ whole TF1 is unsafe without a separate RAM-root recovery system.
 
 Every unsafe state fails closed. A missing block device does nothing, and both the
 selector and gadget reject a whole device when it or any `pN` child remains mounted.
-`/data/no-adb` removes FunctionFS but leaves requested mass storage available.
+`/data/no-adb` disables adb on normal boots while leaving requested mass storage
+available.
 
 ## Validation
 
-Automated checks cover gadget composition, repeat setup, missing UDC, composite
-ADB+storage and storage-only layouts, storage selection, mounted-child rejection, and
-the production AArch64 build. `validate-on-device.sh` checks `adbd`, FunctionFS, the
-bound UDC, and absence of a TCP 5555 listener.
+Automated checks cover gadget composition, repeat setup, missing UDC,
+single-function storage mode (adb disabled), storage selection, mounted-child
+rejection, per-target `/etc/ewdbd.conf` parsing, and the production AArch64
+build. `validate-on-device.sh` checks `ewdbd`, its target config, FunctionFS
+mount and `ep1` readiness, the bound UDC value, and absence of a TCP 5555
+listener.
 
-RG40XX V hardware validation covers cable-connected startup, root shell and
-checksum-matched file transfer, and TF1 export to macOS with eject/restart.
-Whole-card TF2 behavior still needs real-card validation for enumeration,
-write/eject/restart and partition-table operations.
+RG SP and RG28XX hardware validation covered cable-connected startup with
+`ewdbd`, `shell_v2` exit codes and split stdout/stderr, `9.2–9.3 MB/s`
+checksum-matched push/pull, `adb forward` and `adb reverse`, `getprop`,
+`logcat`, `screencap`, clean refusal of `adb tcpip 5555`, and `soft_connect`
+recovery after `adb kill-server`. Single-function USB mass storage (MENU held,
+adb disabled) was verified physically on RG SP, and earlier TF1 export/eject
+validation also ran on RG40XX V. Single-function USB mass storage on Windows
+and whole-card TF2 behavior still need real-hardware checks.

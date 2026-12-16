@@ -14,7 +14,7 @@ line=$(grep -n '^/bin/touch -c -d @1 /dev/input' /rcS | cut -d: -f1)
 [ -n "$line" ] || { echo 'FAIL: rcS does not set the /dev/input time'; exit 1; }
 # It must run once /dev is mounted and before anything that could start a frontend.
 mounted=$(grep -n 'mount -t devtmpfs dev /dev' /rcS | cut -d: -f1)
-first_program=$(grep -nE '^[^#]*(insmod|frontend|baseos-update|adbd)' /rcS | head -1 | cut -d: -f1)
+first_program=$(grep -nE '^[^#]*(insmod|frontend|baseos-update|ewdbd)' /rcS | head -1 | cut -d: -f1)
 [ "$mounted" -lt "$line" ] && [ "$line" -lt "$first_program" ] \
 	|| { echo "FAIL: /dev/input time is set at line $line, outside $mounted..$first_program"; exit 1; }
 

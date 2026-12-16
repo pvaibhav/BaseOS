@@ -2,7 +2,7 @@
 # Bring up the BaseOS USB gadget once during boot.
 #
 # The optional argument is `setup`; omitting it has the same effect. The script
-# composes the configfs gadget, starts adbd, and performs one bounded initial
+# composes the configfs gadget, starts ewdbd, and performs one bounded initial
 # bind. Run once by init.d/dev.
 #
 # This is an optional convenience and NEVER a boot dependency: there is no
@@ -35,7 +35,7 @@
 # host (see tests/test-usb-gadget-adb.sh); the same pattern timedatectl uses.
 SYS="${BASEOS_SYS_ROOT:-/sys}"
 FFS_DIR="${BASEOS_FFS_DIR:-/dev/usb-ffs/adb}"
-ADBD="${BASEOS_ADBD:-/usr/sbin/adbd}"
+EWDBD="${BASEOS_EWDBD:-/usr/sbin/ewdbd}"
 STORAGE_DEVICE_FILE="${BASEOS_STORAGE_DEVICE_FILE:-/run/usb-storage-device}"
 MOUNTS="${BASEOS_PROC_MOUNTS:-/proc/mounts}"
 
@@ -44,7 +44,7 @@ CONFIGFS="$SYS/kernel/config"
 GADGET="$CONFIGFS/usb_gadget/g1"
 
 # Test hook: when BASEOS_SYS_ROOT is set we are running against a fake tree, not
-# real hardware, so skip the configfs/functionfs mounts, pidof and adbd launch —
+# real hardware, so skip the configfs/functionfs mounts, pidof and ewdbd launch —
 # the writes into the fake gadget tree are what the test asserts. Never set
 # on-device, where these steps are all required.
 if [ -n "${BASEOS_SYS_ROOT:-}" ]; then
@@ -121,6 +121,12 @@ do_setup() {
 			storage_device=
 		fi
 	fi
+	# USB storage mode is single-function: keep adb disabled while exporting a
+	# block device so Windows enumerates mass storage cleanly and ewdbd cannot
+	# interfere with a mounted volume.
+	if [ -n "$storage_device" ]; then
+		adb_enabled=
+	fi
 	if [ -z "$adb_enabled" ] && [ -z "$storage_device" ]; then
 		[ -z "$storage_requested" ] || storage_status failed
 		return 0
@@ -159,7 +165,7 @@ do_setup() {
 	mkdir -p "$GADGET" 2>/dev/null || return 0
 	# Android's host-side adb matches its interface by class/subclass/protocol
 	# (ff/42/01), NOT by these ids. The same stable IDs identify the optional
-	# composite adb + storage gadget.
+	# single-function USB mass-storage gadget.
 	echo 0x18d1 > "$GADGET/idVendor" 2>/dev/null
 	echo 0x4e42 > "$GADGET/idProduct" 2>/dev/null
 
@@ -192,19 +198,12 @@ do_setup() {
 		[ -e "$GADGET/configs/c.1/ffs.adb" ] \
 			|| ln -s "$GADGET/functions/ffs.adb" "$GADGET/configs/c.1/ffs.adb" 2>/dev/null
 
-		# FunctionFS endpoint + the daemon that services it.
+		# FunctionFS endpoint directory and mount (daemon starts below once
+		# every gadget function is composed).
 		mkdir -p "$FFS_DIR" 2>/dev/null
 		if [ -z "$TEST_MODE" ]; then
 			if ! grep -q " $FFS_DIR functionfs " /proc/mounts 2>/dev/null; then
 				mount -t functionfs adb "$FFS_DIR" 2>/dev/null
-			fi
-			# This minimal OS does not otherwise need loopback and may leave it
-			# down. adbd's internal smart socket is bound to 127.0.0.1:5037;
-			# bring lo up so that private control socket can start. The USB
-			# transport remains the only externally reachable adb transport.
-			ip link set lo up 2>/dev/null || true
-			if ! pidof adbd >/dev/null 2>&1; then
-				"$ADBD" >/dev/null 2>&1 &
 			fi
 		fi
 	fi
@@ -234,22 +233,32 @@ do_setup() {
 		return 0
 	fi
 
-	if [ -n "$storage_device" ] && [ -n "$adb_enabled" ]; then
-		configuration="adb + usb storage"
-	elif [ -n "$storage_device" ]; then
+	if [ -n "$storage_device" ]; then
 		configuration="usb storage"
 	else
 		configuration="adb"
 	fi
 	echo "$configuration" > "$GADGET/configs/c.1/strings/0x409/configuration" 2>/dev/null
 
-	# Bind: when adb is enabled the UDC only accepts the gadget after adbd has
-	# written FunctionFS descriptors, so early writes fail with -EINVAL. Retry
-	# for up to ~10s; storage-only normally binds on the first attempt.
+	if [ -n "$adb_enabled" ] && [ -z "$TEST_MODE" ]; then
+		# This minimal OS does not otherwise need loopback and may leave it
+		# down. ewdbd's adb forward/reverse tcp: transports need 127.0.0.1;
+		# bring lo up so loopback forwarding works. ewdbd itself serves only
+		# USB FunctionFS and opens no TCP listener.
+		ip link set lo up 2>/dev/null || true
+		if ! pidof ewdbd >/dev/null 2>&1; then
+			"$EWDBD" >/dev/null 2>&1 &
+		fi
+	fi
+
+	# Bind: when adb is enabled the UDC only accepts the gadget after ewdbd has
+	# written FunctionFS descriptors (at which point ep1 appears). Retry for up
+	# to ~10s; storage-only normally binds on the first attempt.
 	bound=
 	n=0
 	while [ "$n" -lt 40 ]; do
-		if echo "$udc" > "$GADGET/UDC" 2>/dev/null && gadget_is_bound; then
+		if { [ -n "$TEST_MODE" ] || [ -z "$adb_enabled" ] || [ -e "$FFS_DIR/ep1" ]; } \
+			&& echo "$udc" > "$GADGET/UDC" 2>/dev/null && gadget_is_bound; then
 			bound=1
 			break
 		fi

@@ -68,7 +68,7 @@ replacing the boot-resource artwork separately.
 | condition | pill copy | progress track |
 |---|---|---|
 | growing + formatting storage | `EXPANDING STORAGE` | boot stage 45 |
-| writing + verifying a system update | `UPDATING SYSTEM` | boot stages 50 → 95 |
+| writing + verifying a system update | `UPDATING SYSTEM` | 0 → 98 (own scale) |
 | system update rejected or unwritable | `UPDATE FAILED` | none |
 | restoring the previous system slot | `RESTORING SYSTEM` | none |
 | first frontend install | `INSTALLING FRONTEND` | boot stage 85 |
@@ -76,15 +76,18 @@ replacing the boot-resource artwork separately.
 | card unavailable | `INSERT SD CARD` | none |
 | installer cannot run | `INSTALL FAILED` | none |
 | no installed frontend or installer | `ADD FRONTEND TO SD CARD` | none |
-| installing the new boot method | `SPEEDING UP BOOT` | none |
+| one-time v1.4.0 boot-pair migration | `OPTIMISING STARTUP: KEEP POWER ON` | none |
+| installing the fast native boot loader | `SPEEDING UP BOOT` | none |
 | boot areas written but not verified | `BOOT UPDATE FAILED: KEEP POWER ON` | none |
 | preparing the USB storage gadget | `STARTING USB STORAGE` | none |
 | user storage exported over USB | `USB STORAGE: EJECT BEFORE RESTART` | none |
 | USB storage cannot bind | `USB STORAGE FAILED: POWER OFF` | none |
 
-System-update progress advances with bytes written and verified. Stages 50 to
-80 cover writing, 80 to 92 cover verification, and 95 is the slot flip. Labels
-name the operation or the action the user must take, and omit version numbers.
+System-update progress uses its own 0–98 scale so the bar moves steadily across
+the full update instead of starting halfway across: 0 to 60 covers writing the
+inactive slot, 60 to 95 covers readback verification, and 98 marks the committed
+slot flip. Labels name the operation or the action the user must take, and omit
+version numbers.
 
 ## 4. Frontend installation
 

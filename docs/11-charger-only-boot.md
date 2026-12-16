@@ -14,7 +14,11 @@ never selects charging mode.
 
 ## Charging and startup
 
-`baseos-charger` handles the charging path:
+On fast native boots, `rcS` runs `native-health --accept-charger` before
+entering `baseos-charger`, so an intentional charger-only power-off does not
+trigger a watchdog fallback to the stock loader.
+
+`baseos-charger` then handles the charging path:
 
 - Holding MENU keeps USB-storage maintenance startup.
 - Creating `/data/no-charger-off` disables charger-only handling.
