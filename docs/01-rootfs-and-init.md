@@ -48,6 +48,7 @@ ABI checks, and keeps ARMHF libraries as harvested. See
 | --- | --- |
 | `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences, update state, and writable cache (`/data/cache`, auto-pruned at boot if `<24 MiB` free) |
 | `/usr/lib` | Read-only squashfs image of the libraries, kernel modules and firmware |
+| `/mnt/boot` | Empty mount point for tools that mount the p2 `boot-resource` partition, such as NextUI `Bootlogo.pak` |
 | `/mnt/sdcard` | Active frontend card: usable TF2 p1, otherwise TF1 p7 |
 | `/mnt/SDCARD` | Compatibility symlink to `/mnt/sdcard` |
 | `/mnt/system` | Temporary read-only TF1 mount for configuration and update discovery when needed |
