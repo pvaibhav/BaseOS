@@ -1,0 +1,73 @@
+#!/bin/sh
+# Background Bluetooth/Wi-Fi bring-up, invoked asynchronously by baseos-init.
+# Preserves the stock power-off interval and slow-resetting radio retry policy.
+[ ! -r /etc/baseos-release ] || . /etc/baseos-release
+
+if [ "${BASEOS_BLUETOOTH:-1}" != 0 ] && [ -f /lib/modules/rtl_btlpm.ko ]; then
+	/sbin/insmod /lib/modules/rtl_btlpm.ko 2>/dev/null
+fi
+[ "${BASEOS_WIFI:-1}" != 0 ] || exit 0
+
+wifi_slow=/data/wifi-slow-radio
+wifi_off_cs=500                 # power-off interval, centiseconds (stock: ~380)
+wifi_cut_cs=185                 # kernel disables the WLAN supply about here
+wifi_first_cs=380               # defer radio bring-up safely past first frame
+
+wifi_uptime() {                 # centiseconds; empty when unavailable
+	read -r wifi_up _ < /proc/uptime 2>/dev/null || wifi_up=
+	wifi_up="${wifi_up%.*}${wifi_up#*.}"
+	while [ "${wifi_up#0}" != "$wifi_up" ]; do wifi_up="${wifi_up#0}"; done
+}
+
+wifi_hold_until() {             # bounded wait for uptime >= $1 cs
+	wifi_n=0
+	wifi_uptime
+	while [ -n "$wifi_up" ] && [ "$wifi_up" -lt "$1" ] && [ "$wifi_n" -lt 80 ]; do
+		sleep 0.25 2>/dev/null || sleep 1
+		wifi_n=$((wifi_n + 1))
+		wifi_uptime
+	done
+}
+
+wifi_load() {
+	[ ! -f /lib/modules/h700_late_sdc1.ko ] || /sbin/insmod /lib/modules/h700_late_sdc1.ko 2>/dev/null
+	wifi_rf=/sys/class/misc/sunxi-wlan/rf-ctrl
+	if [ -w "$wifi_rf/scan_device" ] && [ -r "$wifi_rf/power_state" ] \
+		&& read -r wifi_power < "$wifi_rf/power_state" && [ "$wifi_power" = 0 ]; then
+		printf '1\n' > "$wifi_rf/scan_device"
+		wifi_wait=0
+		for wifi_card in /sys/bus/sdio/devices/*; do
+			while [ -d "$wifi_card" ] && [ "$wifi_wait" -lt 20 ]; do
+				sleep 0.05
+				wifi_wait=$((wifi_wait + 1))
+			done
+		done
+	fi
+	/sbin/insmod /lib/modules/8821cs.ko 2>/dev/null
+	wifi_wait=0
+	while [ ! -d /sys/class/net/wlan0 ] && [ "$wifi_wait" -lt "$1" ]; do
+		sleep 0.25 2>/dev/null || sleep 1
+		wifi_wait=$((wifi_wait + 1))
+	done
+}
+
+if [ -e "$wifi_slow" ]; then
+	echo 'baseos: wifi: holding the driver load for a slow-resetting radio' > /dev/kmsg
+	wifi_hold_until $((wifi_cut_cs + wifi_off_cs))
+	wifi_load 40
+else
+	wifi_hold_until "$wifi_first_cs"
+	wifi_load 8
+	if [ ! -d /sys/class/net/wlan0 ]; then
+		echo 'baseos: wifi: no wlan0 after the first load; retrying after a longer power-off' > /dev/kmsg
+		/sbin/rmmod 8821cs 2>/dev/null
+		: > "$wifi_slow" 2>/dev/null
+		wifi_uptime
+		[ -n "$wifi_up" ] && wifi_hold_until $((wifi_up + wifi_off_cs)) || sleep 5
+		wifi_load 40
+	fi
+fi
+if [ -d /sys/class/net/wlan0 ]; then
+	rfkill unblock wifi 2>/dev/null || true
+	ip link set wlan0 up 2>/dev/null || true
+fi

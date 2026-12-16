@@ -1,0 +1,69 @@
+#!/bin/sh
+# Verify baseos-init wiring, safety invariants, baseos-wifi-init syntax, and
+# usr-lib.sqfs hot-file sort table.
+set -eu
+
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# 1. inittab routes sysinit and frontend respawn through baseos-init.
+grep -qx '::sysinit:/usr/sbin/baseos-init sysinit' "$HERE/overlay/etc/inittab" \
+	|| fail "inittab does not invoke baseos-init sysinit"
+grep -qx '::respawn:/usr/sbin/baseos-init frontend' "$HERE/overlay/etc/inittab" \
+	|| fail "inittab does not invoke baseos-init frontend"
+
+# 2. baseos-wifi-init is executable, valid POSIX sh, and loads BT before WiFi.
+[ -x "$HERE/overlay/usr/sbin/baseos-wifi-init" ] \
+	|| fail "overlay/usr/sbin/baseos-wifi-init is not executable"
+sh -n "$HERE/overlay/usr/sbin/baseos-wifi-init" \
+	|| fail "overlay/usr/sbin/baseos-wifi-init failed syntax check"
+bt_line="$(grep -n 'rtl_btlpm.ko' "$HERE/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
+wifi_line="$(grep -n '8821cs.ko' "$HERE/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
+[ -n "$bt_line" ] && [ -n "$wifi_line" ] && [ "$bt_line" -lt "$wifi_line" ] \
+	|| fail "baseos-wifi-init does not load rtl_btlpm.ko ahead of 8821cs.ko"
+
+# 3. Critical safety invariants in src/baseos-init.c:
+#    - UTC hwclock (-u -s)
+#    - /dev/input non-zero mtime via utimensat
+#    - read-only /usr/lib squashfs mount with MS_RDONLY | MS_NODEV | MS_NOSUID
+#    - native-health --accept joined before baseos-update and background services
+#    - non-normal frontend flows delegated to /usr/sbin/frontend-session
+INIT_C="$HERE/src/baseos-init.c"
+grep -q '"/sbin/hwclock", "-u", "-s"' "$INIT_C" \
+	|| fail "baseos-init.c missing UTC hwclock -u -s"
+grep -q 'utimensat(AT_FDCWD, "/dev/input"' "$INIT_C" \
+	|| fail "baseos-init.c missing /dev/input mtime fix"
+grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID' "$INIT_C" \
+	|| fail "baseos-init.c missing read-only squashfs mount for /usr/lib"
+grep -q '"/usr/sbin/frontend-session"' "$INIT_C" \
+	|| fail "baseos-init.c missing fallback to /usr/sbin/frontend-session"
+
+join_line="$(grep -n 'accept_native_boot_finish(health_pid, health_rd, card_res.mounted);' "$INIT_C" | head -1 | cut -d: -f1)"
+upd_line="$(grep -n '"/usr/sbin/baseos-update", "boot-check"' "$INIT_C" | head -1 | cut -d: -f1)"
+bg_line="$(grep -n 'spawn_background_services(' "$INIT_C" | tail -1 | cut -d: -f1)"
+[ -n "$join_line" ] && [ -n "$upd_line" ] && [ -n "$bg_line" ] \
+	&& [ "$join_line" -lt "$upd_line" ] && [ "$join_line" -lt "$bg_line" ] \
+	|| fail "native-health join ($join_line) must precede updater ($upd_line) and background services ($bg_line)"
+
+# 4. usr-lib.sort uses valid relative paths and numeric priorities.
+SORT_FILE="$HERE/manifest/usr-lib.sort"
+[ -s "$SORT_FILE" ] || fail "missing manifest/usr-lib.sort"
+count=0
+while read -r rel prio extra; do
+	case "$rel" in ''|'#'*) continue ;; esac
+	case "$rel" in /*) fail "usr-lib.sort entry must be relative: $rel" ;; esac
+	case "$prio" in -*[!0-9]*|*[!0-9-]*|'') fail "usr-lib.sort bad priority for $rel: $prio" ;; esac
+	[ -z "${extra:-}" ] || fail "usr-lib.sort unexpected trailing token for $rel: $extra"
+	count=$((count + 1))
+done < "$SORT_FILE"
+[ "$count" -ge 15 ] || fail "usr-lib.sort has too few entries ($count)"
+
+# 5. Built static aarch64 binary (when present) matches contract.
+if [ -x "$HERE/work/tools/baseos-init" ]; then
+	file "$HERE/work/tools/baseos-init" | grep -q "statically linked" \
+		|| fail "work/tools/baseos-init is not statically linked"
+	file "$HERE/work/tools/baseos-init" | grep -qi "aarch64" \
+		|| fail "work/tools/baseos-init is not aarch64"
+fi
+
+echo "baseos-init tests passed ($count usr-lib.sort entries verified)"

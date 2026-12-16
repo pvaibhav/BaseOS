@@ -11,13 +11,11 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-rcs = (ROOT / 'overlay/etc/init.d/rcS').read_text()
-# The Bluetooth wake driver loads at the head of the same background block,
+wifi_init = (ROOT / 'overlay/usr/sbin/baseos-wifi-init').read_text()
+# The Bluetooth wake driver loads at the head of baseos-wifi-init,
 # ahead of the WiFi driver.
-start = rcs.index('# Radio initialization')
-end = rcs.index('# machine-id', start)
-assert rcs.index('# Stock loads the Bluetooth') > start and rcs.index('rtl_btlpm.ko') < rcs.index('8821cs.ko')
-SCRIPT = rcs[start:end] + '\necho ready > /run/frontend-handoff\n'
+assert wifi_init.index('rtl_btlpm.ko') < wifi_init.index('8821cs.ko')
+SCRIPT = '(\n' + wifi_init + '\n) &\necho ready > /run/frontend-handoff\n'
 
 
 class Radio:

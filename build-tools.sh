@@ -12,6 +12,7 @@
 #   work/tools/charger-wait   (blocking charger recovery input)
 #   work/tools/boot-clock     (H700 hardware-counter boot-stage timing)
 #   work/tools/native-health  (native boot health acceptance)
+#   work/tools/baseos-init    (static C fast-path early init and frontend handoff)
 #   work/tools/baseos-regs    (read-only register view for baseos-diag)
 #   work/tools/baseos-udevd   (minimal static input udev daemon + hotplug)
 #   work/tools/baseos-refresh-calibrate (interactive panel Hz binary-search calibrator)
@@ -133,10 +134,11 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   gcc -static -O2 -Wall -Wextra -o /out/charger-wait /src/charger-wait.c
   gcc -static -O2 -Wall -Wextra -o /out/boot-clock /src/boot-clock.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/native-health /src/native-health.c
+  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-init /src/baseos-init.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-regs /src/baseos-regs.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-udevd /src/baseos-udevd.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-refresh-calibrate /src/baseos-refresh-calibrate.c
-  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-regs /out/baseos-udevd /out/baseos-refresh-calibrate
+  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-init /out/baseos-regs /out/baseos-udevd /out/baseos-refresh-calibrate
 '
 
 # e2fsck: the vendor initramfs used to check the root filesystem on every boot.
@@ -272,6 +274,9 @@ file "$TOOLS/busybox" "$TOOLS/bash" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
 [ -x "$TOOLS/native-health" ] || { echo "native-health build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/native-health" | grep -q "statically linked" \
   || { echo "native-health build is not static" >&2; exit 1; }
+[ -x "$TOOLS/baseos-init" ] || { echo "baseos-init build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/baseos-init" | grep -q "statically linked" \
+  || { echo "baseos-init build is not static" >&2; exit 1; }
 [ -x "$TOOLS/baseos-udevd" ] || { echo "baseos-udevd build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/baseos-udevd" | grep -q "statically linked" \
   || { echo "baseos-udevd build is not static" >&2; exit 1; }
