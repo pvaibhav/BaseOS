@@ -28,6 +28,10 @@ BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
 BASEOS_BUILD="$(git -C "$HERE" describe --always --dirty 2>/dev/null || echo unknown)"
 [ -f "$TOOLS/ca-certificates.crt" ] \
   || { echo "missing $TOOLS/ca-certificates.crt (run build-tools.sh)"; exit 1; }
+[ -d "$TOOLS/licenses" ] \
+  || { echo "missing $TOOLS/licenses (run build-tools.sh)"; exit 1; }
+[ -s "$HERE/LICENSE" ] && [ -s "$HERE/THIRD-PARTY-LICENSES.md" ] && [ -d "$HERE/licenses" ] \
+  || { echo "missing repository license files (LICENSE, THIRD-PARTY-LICENSES.md, licenses/)"; exit 1; }
 # Refuse to ship binaries older than the sources in this checkout. A stale
 # fbsplash paired with current overlay scripts is invisible until it renders
 # wrongly on a device, so fail here rather than at boot.
@@ -50,6 +54,9 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$WORK":/work -v "$TOOLS":/tools:ro \
   -v "$HERE/tools/strip_gpu_module.py":/build/strip_gpu_module.py:ro \
   -v "$HERE/overlay":/overlay:ro -v "$HERE/assets":/assets:ro \
+  -v "$HERE/LICENSE":/repo-LICENSE:ro \
+  -v "$HERE/THIRD-PARTY-LICENSES.md":/repo-THIRD-PARTY-LICENSES.md:ro \
+  -v "$HERE/licenses":/repo-licenses:ro \
   -v "$HERE/work/vulkan/root":/vulkan:ro \
   -e BASEOS_TARGET="$PROFILE_TARGET" \
   -e BASEOS_DEVICE="$PROFILE_BASEOS_DEVICE" \
@@ -348,6 +355,47 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   ## service definitions; started by baseos-mdns on DHCP, see docs/05).
   cp /tools/avahi-daemon "$R/usr/sbin/avahi-daemon"
   chmod 755 "$R/usr/sbin/avahi-daemon"
+
+  ## 6e. License texts and third-party notices (/usr/share/licenses/)
+  mkdir -p "$R/usr/share/licenses/baseos" "$R/usr/share/licenses/lexend"
+  cp /repo-LICENSE "$R/usr/share/licenses/baseos/LICENSE"
+  cp /repo-THIRD-PARTY-LICENSES.md "$R/usr/share/licenses/baseos/THIRD-PARTY-LICENSES.md"
+  cp -R /repo-licenses/. "$R/usr/share/licenses/"
+  cp -R /tools/licenses/. "$R/usr/share/licenses/"
+  cp /assets/OFL.txt "$R/usr/share/licenses/lexend/OFL.txt"
+  find "$R/usr/share/licenses" -type d -exec chmod 755 {} +
+  find "$R/usr/share/licenses" -type f -exec chmod 644 {} +
+  for lic in \
+    baseos/LICENSE \
+    baseos/THIRD-PARTY-LICENSES.md \
+    gpl-2.0/COPYING \
+    busybox/LICENSE \
+    bash/COPYING \
+    dropbear/LICENSE \
+    openssh/LICENCE \
+    curl/COPYING \
+    openssl/LICENSE.txt \
+    ca-certificates/MPL-2.0.txt \
+    e2fsprogs/NOTICE \
+    ewdb/LICENSE \
+    ewdb/NOTICE \
+    avahi/LICENSE \
+    libdaemon/LICENSE \
+    musl/COPYRIGHT \
+    zlib/LICENSE \
+    freetype/LICENSE.TXT \
+    freetype/FTL.TXT \
+    libpng/LICENSE \
+    bzip2/LICENSE \
+    brotli/LICENSE \
+    expat/COPYING \
+    lexend/OFL.txt \
+    mesa-panvk/LICENSE \
+    mesa-panvk/THIRD_PARTY_NOTICES.md \
+    vulkan-loader/LICENSE.txt; do
+    [ -s "$R/usr/share/licenses/$lic" ] \
+      || { echo "FATAL: missing /usr/share/licenses/$lic in rootfs" >&2; exit 1; }
+  done
 
   ## 7. ld.so.cache so the dynamic linker finds the multiarch dir
   chroot "$R" /usr/sbin/ldconfig || chroot "$R" /usr/sbin/ldconfig.real

@@ -31,6 +31,8 @@ TOOLS="$HERE/work/tools"
 mkdir -p "$TOOLS"
 # Do not let obsolete helpers or binaries linger in a reused tools directory.
 rm -f "$TOOLS/usb-gadget-watch" "$TOOLS/adbd"
+rm -rf "$TOOLS/licenses"
+mkdir -p "$TOOLS/licenses"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q busybox-static
@@ -44,6 +46,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   ./configure --enable-static --disable-lastlog --disable-wtmp >/dev/null
   make -j"$(nproc)" PROGRAMS="dropbear dropbearkey dbclient scp" MULTI=1 >/dev/null
   cp dropbearmulti /out/dropbearmulti
+  mkdir -p /out/licenses/dropbear
+  cp LICENSE /out/licenses/dropbear/LICENSE
   chmod 755 /out/busybox /out/dropbearmulti
 '
 
@@ -64,6 +68,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   make -j"$(nproc)" >/dev/null
   strip bash
   cp bash /out/bash
+  mkdir -p /out/licenses/bash
+  cp COPYING /out/licenses/bash/COPYING
   chmod 755 /out/bash
 '
 
@@ -90,6 +96,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   make -j"$(nproc)" LDFLAGS=-all-static >/dev/null
   strip src/curl
   cp src/curl /out/curl
+  mkdir -p /out/licenses/curl
+  cp COPYING /out/licenses/curl/COPYING
   cp /etc/ssl/certs/ca-certificates.crt /out/ca-certificates.crt
   chmod 755 /out/curl
 '
@@ -151,6 +159,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   make -j"$(nproc)" -C e2fsck e2fsck >/dev/null 2>&1
   strip e2fsck/e2fsck
   cp e2fsck/e2fsck /out/e2fsck
+  mkdir -p /out/licenses/e2fsprogs
+  cp NOTICE /out/licenses/e2fsprogs/NOTICE
   chmod 755 /out/e2fsck
 '
 
@@ -171,6 +181,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   make sftp-server >/dev/null
   strip sftp-server
   cp sftp-server /out/sftp-server
+  mkdir -p /out/licenses/openssh
+  cp LICENCE /out/licenses/openssh/LICENCE
   chmod 755 /out/sftp-server
 '
 
@@ -192,6 +204,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   GOPROXY=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
     go build -mod=vendor -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
       -o /out/ewdbd ./cmd/ewdbd
+  mkdir -p /out/licenses/ewdb
+  cp LICENSE NOTICE /out/licenses/ewdb/
   chmod 755 /out/ewdbd
 '
 
@@ -215,6 +229,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
     --disable-shared --enable-static --prefix=/usr >/dev/null
   make -C libdaemon -j"$(nproc)" >/dev/null
   make -C libdaemon install >/dev/null
+  mkdir -p /out/licenses/libdaemon
+  cp LICENSE /out/licenses/libdaemon/LICENSE
 
   AVAHI_VERSION=0.8
   AVAHI_SHA256=060309d7a333d38d951bc27598c677af1796934dbd98e1024e7ad8de798fedda
@@ -242,6 +258,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   make -C avahi-daemon LDFLAGS=-all-static avahi-daemon >/dev/null
   strip avahi-daemon/avahi-daemon
   cp avahi-daemon/avahi-daemon /out/avahi-daemon
+  mkdir -p /out/licenses/avahi
+  cp LICENSE /out/licenses/avahi/LICENSE
   chmod 755 /out/avahi-daemon
 '
 
@@ -279,6 +297,20 @@ file "$TOOLS/ewdbd" | grep -qi "aarch64" \
 [ -x "$TOOLS/avahi-daemon" ] || { echo "avahi-daemon build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/avahi-daemon" | grep -q "statically linked" \
   || { echo "avahi-daemon build is not static" >&2; exit 1; }
+
+for lic in \
+  dropbear/LICENSE \
+  bash/COPYING \
+  curl/COPYING \
+  e2fsprogs/NOTICE \
+  openssh/LICENCE \
+  ewdb/LICENSE \
+  ewdb/NOTICE \
+  libdaemon/LICENSE \
+  avahi/LICENSE; do
+  [ -s "$TOOLS/licenses/$lic" ] \
+    || { echo "missing tool license $TOOLS/licenses/$lic" >&2; exit 1; }
+done
 
 # Record the sources these binaries came from so the build scripts can tell a
 # reusable work/tools from a stale one.
