@@ -38,21 +38,32 @@ grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSU
 grep -q '"/usr/sbin/frontend-session"' "$INIT_C" \
 	|| fail "baseos-init.c missing fallback to /usr/sbin/frontend-session"
 
-join_line="$(grep -n 'accept_native_boot_finish(health_pid, health_rd, card_res.mounted);' "$INIT_C" | head -1 | cut -d: -f1)"
+join_line="$(grep -n 'accept_native_boot_finish(health_pid, health_rd);' "$INIT_C" | head -1 | cut -d: -f1)"
+expand_line="$(grep -n 'maybe_expand_storage();' "$INIT_C" | tail -1 | cut -d: -f1)"
+mount_line="$(grep -n 'mount_frontend_card(&tf1_on_sdcard' "$INIT_C" | head -1 | cut -d: -f1)"
 upd_line="$(grep -n '"/usr/sbin/baseos-update", "boot-check"' "$INIT_C" | head -1 | cut -d: -f1)"
+apply_line="$(grep -n '"/usr/sbin/baseos-update", "apply"' "$INIT_C" | head -1 | cut -d: -f1)"
 bg_line="$(grep -n 'spawn_background_services(' "$INIT_C" | tail -1 | cut -d: -f1)"
-[ -n "$join_line" ] && [ -n "$upd_line" ] && [ -n "$bg_line" ] \
-	&& [ "$join_line" -lt "$upd_line" ] && [ "$join_line" -lt "$bg_line" ] \
-	|| fail "native-health join ($join_line) must precede updater ($upd_line) and background services ($bg_line)"
+[ -n "$join_line" ] && [ -n "$expand_line" ] && [ -n "$mount_line" ] \
+	&& [ -n "$upd_line" ] && [ -n "$apply_line" ] && [ -n "$bg_line" ] \
+	&& [ "$join_line" -lt "$expand_line" ] \
+	&& [ "$join_line" -lt "$mount_line" ] \
+	&& [ "$join_line" -lt "$upd_line" ] \
+	&& [ "$join_line" -lt "$apply_line" ] \
+	&& [ "$join_line" -lt "$bg_line" ] \
+	|| fail "native-health join ($join_line) must precede expand ($expand_line), card mount ($mount_line), updater ($upd_line/$apply_line), and background services ($bg_line)"
 
-# 4. usr-lib.sort uses valid relative paths and numeric priorities.
+# 4. build-image.sh passes POSIX sh syntax check.
+sh -n "$HERE/build-image.sh" || fail "build-image.sh failed syntax check"
+
+# 5. usr-lib.sort uses valid relative paths and positive priorities (higher packs first).
 SORT_FILE="$HERE/manifest/usr-lib.sort"
 [ -s "$SORT_FILE" ] || fail "missing manifest/usr-lib.sort"
 count=0
 while read -r rel prio extra; do
 	case "$rel" in ''|'#'*) continue ;; esac
 	case "$rel" in /*) fail "usr-lib.sort entry must be relative: $rel" ;; esac
-	case "$prio" in -*[!0-9]*|*[!0-9-]*|'') fail "usr-lib.sort bad priority for $rel: $prio" ;; esac
+	case "$prio" in *[!0-9]*|''|0) fail "usr-lib.sort priority must be positive for $rel: $prio" ;; esac
 	[ -z "${extra:-}" ] || fail "usr-lib.sort unexpected trailing token for $rel: $extra"
 	count=$((count + 1))
 done < "$SORT_FILE"

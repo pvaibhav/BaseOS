@@ -119,16 +119,16 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   # than the card delivers; gzip and xz are smaller but cost more time to
   # unpack than the read they save. The 4.9 kernel has no squashfs xattrs.
   LIB_IMAGE=/usr/share/baseos/usr-lib.sqfs
-  # Filter the hot-file sort table to entries present in this target's /usr/lib
+  # Filter the hot-file sort table to entries present in this target /usr/lib
   # so optional modules never emit warnings and startup libraries stay contiguous
   # at byte 0 of the squashfs image.
   LIB_SORT=/tmp/usr-lib.sort
   : > "$LIB_SORT"
   if [ -f /manifest/usr-lib.sort ]; then
     while read -r rel prio _rest; do
-      case "$rel" in ''|'#'*) continue ;; esac
+      case "$rel" in ""|"#"*) continue ;; esac
       [ -e "$R/usr/lib/$rel" ] || continue
-      printf '%s %s\n' "$rel" "$prio" >> "$LIB_SORT"
+      printf "%s %s\n" "$rel" "$prio" >> "$LIB_SORT"
     done < /manifest/usr-lib.sort
   fi
   mksquashfs "$R/usr/lib" "$R$LIB_IMAGE" -comp lz4 -Xhc -b 262144 -noappend \

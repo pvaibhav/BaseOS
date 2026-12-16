@@ -202,11 +202,13 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
             visibility = visibility_module.CacheVisibility(machine, native["image_bytes"])
             machine.hook_add(u.UC_HOOK_MEM_WRITE,
                 lambda m, access, address, size, value, data: visibility.store(address, size),
-                begin=0x45000000, end=0x4a3000e7)
+                begin=0x45000000, end=0x4a313fff)
     host = PioHost(tracer, card, restore_primary)
     errors, reset, console, counts, dram_calls, jumps, voltages, core_paras = [], [], [], Counter(), [], [], [], []
     pmic_bootreason_reads = []
     pmic_bootreason_argument_words = []
+    pmic_boost_writes = []
+    pmic_boost_regs = {0x83: 0x20, 0x80: 0x01}
     def guard(callback):
         def inner(*args):
             try: callback(*args)
@@ -276,14 +278,29 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
             m.reg_write(UC_ARM64_REG_PC, m.reg_read(UC_ARM64_REG_X30))
         if handoff and native_loader and address == symbols.get("pmic_bus_read"):
             raw_register = m.reg_read(UC_ARM64_REG_X0)
-            pmic_bootreason_argument_words.append(raw_register)
             register = raw_register & 0xff  # actual pmic_bus_read masks W0 to one byte
+            if register in (0x83, 0x80):
+                m.mem_write(m.reg_read(UC_ARM64_REG_X0 + 1), bytes([pmic_boost_regs[register]]))
+                returned(0); return
+            pmic_bootreason_argument_words.append(raw_register)
             assert register in (0x20, 0, 0xf0), "unexpected bootreason PMIC read"
             m.mem_write(m.reg_read(UC_ARM64_REG_X0 + 1), bytes(1))
             pmic_bootreason_reads.append(register)
             returned(0); return
         if handoff and native_loader and address == symbols.get("pmic_bus_write"):
-            raise AssertionError("unknown-reason/zero-f0 fixture must not write PMIC")
+            register = m.reg_read(UC_ARM64_REG_X0) & 0xff
+            value = m.reg_read(UC_ARM64_REG_X0 + 1) & 0xff
+            if register == 0x83:
+                assert (value & 0x7f) == 0x42, f"unexpected DCDC1 voltage code {value:#x}"
+                pmic_boost_regs[0x83] = value
+                pmic_boost_writes.append((register, value))
+                returned(0); return
+            if register == 0x80:
+                assert value & 1, f"DCDC1 enable cleared in 0x80 write {value:#x}"
+                pmic_boost_regs[0x80] = value
+                pmic_boost_writes.append((register, value))
+                returned(0); return
+            raise AssertionError(f"unexpected PMIC write reg={register:#x} val={value:#x}")
         if (training or handoff) and address == symbols["sunxi_dram_init"]:
             assert get(0x030090b8) == 0xb1, "native DRAM entered without the early watchdog"
             assert struct.unpack_from("<I", card.blocks[0x56000], 12)[0] == (30 if handoff else 22)
@@ -355,6 +372,7 @@ def verify(directory, level=1, training=False, restore_primary=False, handoff=Fa
             if record_version == 2:
                 assert struct.unpack_from("<2I", record, 232) == (5, 0)
                 assert pmic_bootreason_reads == [0x20, 0xf0]
+                assert any(reg == 0x83 and (val & 0x7f) == 0x42 for reg, val in pmic_boost_writes)
             clean_record = bytearray(record)
             clean_record[196:200] = bytes(4)
             assert fnv(clean_record) == struct.unpack_from("<I", record, 196)[0]

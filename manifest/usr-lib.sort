@@ -1,34 +1,35 @@
 # Startup priority ordering for /usr/share/baseos/usr-lib.sqfs (mksquashfs -sort).
-# Lower numbers are packed closer to byte 0 so early-boot modules and the
-# frontend's startup shared libraries sit in one contiguous sequential run,
-# ahead of cold libraries such as Vulkan/PanVK, 32-bit compat, and firmware.
+# Higher numbers are packed closer to byte 0 (unlisted files default to 0) so
+# early-boot modules and the frontend startup shared libraries sit in one
+# contiguous sequential run ahead of cold libraries such as Vulkan/PanVK,
+# 32-bit compat, and firmware.
 
 # Early-boot kernel modules loaded by baseos-init before frontend handoff.
-modules/mali_kbase.ko -30
-modules/h700_speaker_amp.ko -30
+modules/mali_kbase.ko 30
+modules/h700_speaker_amp.ko 30
 
 # Dynamic linker, core glibc, graphics, font, and audio libraries mapped before
-# a frontend's first visible frame (measured from /proc/<nextui>/maps).
-aarch64-linux-gnu/ld-linux-aarch64.so.1 -20
-aarch64-linux-gnu/libc.so.6 -20
-aarch64-linux-gnu/libm.so.6 -20
-aarch64-linux-gnu/libdl.so.2 -20
-aarch64-linux-gnu/libpthread.so.0 -20
-aarch64-linux-gnu/librt.so.1 -20
-aarch64-linux-gnu/libgcc_s.so.1 -20
-aarch64-linux-gnu/libstdc++.so.6 -20
-aarch64-linux-gnu/libz.so.1 -20
-aarch64-linux-gnu/libpng16.so.16 -20
-aarch64-linux-gnu/libfreetype.so.6 -20
-aarch64-linux-gnu/libbrotlicommon.so.1 -20
-aarch64-linux-gnu/libbrotlidec.so.1 -20
-aarch64-linux-gnu/libasound.so.2 -20
-aarch64-linux-gnu/libudev.so.1 -20
-libEGL.so.1 -20
-libGLESv2.so.2 -20
-libmali.so.0 -20
+# a frontend first visible frame (measured from /proc/<nextui>/maps).
+aarch64-linux-gnu/ld-linux-aarch64.so.1 20
+aarch64-linux-gnu/libc.so.6 20
+aarch64-linux-gnu/libm.so.6 20
+aarch64-linux-gnu/libdl.so.2 20
+aarch64-linux-gnu/libpthread.so.0 20
+aarch64-linux-gnu/librt.so.1 20
+aarch64-linux-gnu/libgcc_s.so.1 20
+aarch64-linux-gnu/libstdc++.so.6 20
+aarch64-linux-gnu/libz.so.1 20
+aarch64-linux-gnu/libpng16.so.16 20
+aarch64-linux-gnu/libfreetype.so.6 20
+aarch64-linux-gnu/libbrotlicommon.so.1 20
+aarch64-linux-gnu/libbrotlidec.so.1 20
+aarch64-linux-gnu/libasound.so.2 20
+aarch64-linux-gnu/libudev.so.1 20
+libEGL.so.1 20
+libGLESv2.so.2 20
+libmali.so.0 20
 
 # Deferred boot modules loaded asynchronously right after card mount.
-modules/h700_rumble_pwm.ko -10
-modules/h700_panel_refresh.ko -10
-modules/h700_late_usb.ko -10
+modules/h700_rumble_pwm.ko 10
+modules/h700_panel_refresh.ko 10
+modules/h700_late_usb.ko 10

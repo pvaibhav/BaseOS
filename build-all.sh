@@ -71,6 +71,9 @@ for target in $TARGETS; do
   # BASEOS_NATIVE_PYTHON) and the running
   # baseos-h700-mainline container). The image carries it written in place,
   # and the update payload carries it for its first boot to install.
+  # Generate the target default bootlogo before native firmware compilation so
+  # clean builds embed the exact same BMP that build-image.sh writes onto p2.
+  "$HERE/tools/make-bootlogo.sh" "$target"
   native="$HERE/work/$target/native-release"
   rm -rf "$native"
   "${BASEOS_NATIVE_PYTHON:-python3}" "$HERE/experiments/h700-boot-speed/native/build-release.py" "$target" "$native"

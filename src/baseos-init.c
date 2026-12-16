@@ -38,6 +38,8 @@
  * decompressor mutex and lets loop0 serve startup libraries from RAM. */
 #define USR_LIB_HOT_BYTES (14u * 1024u * 1024u)
 
+static void write_boot_header_and_flush(const char *log_path, int flush_early);
+
 static void kmsg_write(const char *msg)
 {
     int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
@@ -374,26 +376,41 @@ static void trim_data_cache_if_low(void)
     if (avail_kb < 24576u) rm_tree_contents("/data/cache");
 }
 
-static void accept_native_boot_finish(pid_t pid, int pipe_rd, int sdcard_mounted)
+static void accept_native_boot_finish(pid_t pid, int pipe_rd)
 {
-    if (pid <= 0) return;
+    if (pid == 0) return;
     char out[512];
     size_t used = 0;
-    while (used + 1 < sizeof(out)) {
-        ssize_t n = read(pipe_rd, out + used, sizeof(out) - 1 - used);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        used += (size_t)n;
+    int ok = 0;
+    if (pid > 0) {
+        if (pipe_rd >= 0) {
+            while (used + 1 < sizeof(out)) {
+                ssize_t n = read(pipe_rd, out + used, sizeof(out) - 1 - used);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                used += (size_t)n;
+            }
+            close(pipe_rd);
+        }
+        out[used] = '\0';
+        int status = 0;
+        pid_t w;
+        do {
+            w = waitpid(pid, &status, 0);
+        } while (w < 0 && errno == EINTR);
+        if (w == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+            ok = 1;
+        else if (w != pid && used == 0) {
+            snprintf(out, sizeof(out), "waitpid failed (errno=%d)", errno);
+            used = strlen(out);
+        }
+    } else {
+        if (pipe_rd >= 0) close(pipe_rd);
+        snprintf(out, sizeof(out), "failed to launch native-health");
+        used = strlen(out);
     }
-    close(pipe_rd);
-    out[used] = '\0';
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) break;
-    }
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return;
+    if (ok) return;
 
-    if (sdcard_mounted) (void)umount("/mnt/sdcard");
     for (size_t i = 0; i < used; i++)
         if (out[i] == '\n') out[i] = ' ';
     while (used > 0 && out[used - 1] == ' ') out[--used] = '\0';
@@ -422,11 +439,13 @@ static void accept_native_boot_finish(pid_t pid, int pipe_rd, int sdcard_mounted
     for (;;) sleep(60);
 }
 
+/* Returns 0 on stock boot (marker absent), >0 child pid on native boot,
+ * or -1 on native launch error (caller must fail closed). */
 static pid_t accept_native_boot_start(int *pipe_rd_out)
 {
     *pipe_rd_out = -1;
     if (access("/sys/firmware/devicetree/base/chosen/baseos,native-boot", F_OK) != 0)
-        return -1;
+        return 0;
     int pfd[2];
     if (pipe2(pfd, O_CLOEXEC) < 0) return -1;
     pid_t pid = fork();
@@ -790,50 +809,153 @@ static void spawn_background_services(int wifi_enabled, int bt_enabled)
     _exit(0);
 }
 
-static void compute_conf_stamp(const char *path, char *out, size_t cap)
+static uint32_t fnv_file(const char *path)
 {
-    struct stat st;
-    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-        snprintf(out, cap, "absent");
-        return;
-    }
     uint32_t h = 2166136261u;
     int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        unsigned char buf[1024];
-        ssize_t n;
-        while ((n = read(fd, buf, sizeof(buf))) > 0) {
-            for (ssize_t i = 0; i < n; i++)
-                h = (h ^ buf[i]) * 16777619u;
-        }
-        close(fd);
+    if (fd < 0) return 0;
+    unsigned char buf[1024];
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof(buf))) > 0) {
+        for (ssize_t i = 0; i < n; i++)
+            h = (h ^ buf[i]) * 16777619u;
     }
-    snprintf(out, cap, "%lld:%lld:%08x",
-             (long long)st.st_size, (long long)st.st_mtime, h);
+    close(fd);
+    return h;
 }
 
-static void reconcile_config_file(const char *conf_path)
+static int read_headphone_pop_fix(const char *path)
 {
-    char want_stamp[64], have_stamp[64] = "";
+    int pop_fix = 0;
+    FILE *f = fopen(path, "re");
+    if (!f) return 0;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        trim_ws(line);
+        if (strcmp(line, "headphone_pop_fix=true") == 0) pop_fix = 1;
+        else if (strcmp(line, "headphone_pop_fix=false") == 0) pop_fix = 0;
+    }
+    fclose(f);
+    return pop_fix;
+}
+
+static void compute_conf_stamp(const char *path, char *out, size_t cap)
+{
+    char build[64] = "";
+    read_baseos_release_field("BASEOS_BUILD", build, sizeof(build));
+    if (!build[0]) read_baseos_release_field("BASEOS_VERSION", build, sizeof(build));
+    uint32_t sh = fnv_file("/usr/share/baseos/shadow");
+    struct stat st;
+    if (!path || stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        snprintf(out, cap, "%s:%08x:absent", build, sh);
+        return;
+    }
+    uint32_t h = fnv_file(path);
+    snprintf(out, cap, "%s:%08x:%lld:%lld:%08x",
+             build, sh, (long long)st.st_size, (long long)st.st_mtime, h);
+}
+
+static int resolve_config(const char *conf_path)
+{
+    char want_stamp[128], have_stamp[128] = "";
     compute_conf_stamp(conf_path, want_stamp, sizeof(want_stamp));
     if (read_small_file(CACHE_STAMP, have_stamp, sizeof(have_stamp)) > 0)
         trim_ws(have_stamp);
-    if (strcmp(want_stamp, have_stamp) == 0 && is_nonempty_file(CACHE_CONF))
-        return;
-    if (!is_executable("/usr/sbin/baseos-config")) return;
-    char *argv[] = {"/usr/sbin/baseos-config", (char *)conf_path, NULL};
-    if (run_cmd_wait(argv, 1) == 0) {
-        (void)copy_file_mode("/run/baseos.conf", CACHE_CONF, 0644);
-        (void)copy_file_mode("/run/shadow", CACHE_SHADOW, 0600);
-        (void)write_file_mode(CACHE_STAMP, want_stamp, strlen(want_stamp), 0644);
+    if (strcmp(want_stamp, have_stamp) == 0 &&
+        is_nonempty_file(CACHE_CONF) && is_nonempty_file(CACHE_SHADOW))
+        return apply_cached_config();
+    if (is_executable("/usr/sbin/baseos-config")) {
+        const char *src = (conf_path && is_regular_file(conf_path)) ? conf_path : "/dev/null";
+        char *argv[] = {"/usr/sbin/baseos-config", (char *)src, NULL};
+        if (run_cmd_wait(argv, 1) == 0) {
+            int c1 = copy_file_mode("/run/baseos.conf", CACHE_CONF, 0644);
+            int c2 = copy_file_mode("/run/shadow", CACHE_SHADOW, 0600);
+            if (c1 == 0 && c2 == 0)
+                (void)write_file_mode(CACHE_STAMP, want_stamp, strlen(want_stamp), 0644);
+            else
+                unlink(CACHE_STAMP);
+            return read_headphone_pop_fix("/run/baseos.conf");
+        }
     }
+    return apply_cached_config();
 }
 
-static void spawn_post_mount_reconcile(int tf1_on_sdcard, const char *mounted_fstype,
-                                       const char *prev_fstype)
+static pid_t sync_wake_dram_start(int *pipe_rd_out)
 {
+    *pipe_rd_out = -1;
+    if (!is_regular_file("/usr/share/baseos/native/capsule.bin") ||
+        !is_executable("/usr/sbin/native-health"))
+        return 0;
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) < 0) return -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pfd[0]);
+        dup2(pfd[1], STDOUT_FILENO);
+        dup2(pfd[1], STDERR_FILENO);
+        close(pfd[1]);
+        char *argv[] = {"/usr/sbin/native-health", "--sync-wake-dram", NULL};
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    if (pid < 0) {
+        close(pfd[0]);
+        return -1;
+    }
+    *pipe_rd_out = pfd[0];
+    return pid;
+}
+
+static void sync_wake_dram_finish(pid_t pid, int pipe_rd)
+{
+    if (pid == 0) return;
+    char out[512];
+    size_t used = 0;
+    int ok = 0;
+    if (pid > 0) {
+        if (pipe_rd >= 0) {
+            while (used + 1 < sizeof(out)) {
+                ssize_t n = read(pipe_rd, out + used, sizeof(out) - 1 - used);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                used += (size_t)n;
+            }
+            close(pipe_rd);
+        }
+        out[used] = '\0';
+        int status = 0;
+        pid_t w;
+        do {
+            w = waitpid(pid, &status, 0);
+        } while (w < 0 && errno == EINTR);
+        if (w == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+            ok = 1;
+    } else {
+        if (pipe_rd >= 0) close(pipe_rd);
+        snprintf(out, sizeof(out), "failed to launch native-health");
+        used = strlen(out);
+    }
+    if (ok) return;
+    for (size_t i = 0; i < used; i++)
+        if (out[i] == '\n') out[i] = ' ';
+    while (used > 0 && out[used - 1] == ' ') out[--used] = '\0';
+    char up[32] = "0", ubuf[64], line[640];
+    if (read_small_file("/proc/uptime", ubuf, sizeof(ubuf)) > 0)
+        sscanf(ubuf, "%31s", up);
+    int n = used > 0
+        ? snprintf(line, sizeof(line), "%s wake DRAM sync failed: %s\n", up, out)
+        : snprintf(line, sizeof(line), "%s wake DRAM sync failed\n", up);
+    if (n > 0) (void)append_file("/data/baseos-boot.log", line, (size_t)n);
+}
+
+static void spawn_system_cleanup(int system_mounted, int has_sound)
+{
+    if (!system_mounted && !has_sound) return;
     pid_t pid = fork();
     if (pid != 0) return;
+    pid_t grand = fork();
+    if (grand != 0) _exit(0);
     int dn = open("/dev/null", O_RDWR);
     if (dn >= 0) {
         dup2(dn, STDIN_FILENO);
@@ -841,52 +963,19 @@ static void spawn_post_mount_reconcile(int tf1_on_sdcard, const char *mounted_fs
         dup2(dn, STDERR_FILENO);
         if (dn > 2) close(dn);
     }
-    if (mounted_fstype && (!prev_fstype || strcmp(mounted_fstype, prev_fstype) != 0))
-        (void)write_file_mode(CACHE_FSTYPE, mounted_fstype, strlen(mounted_fstype), 0644);
-
-    /* On warm boots with a cached config, pace TF1 mount/unmount and wake-DRAM
-     * check past frontend handoff and first frame (still well before SSH/mDNS). */
-    if (is_nonempty_file(CACHE_CONF)) {
-        struct timespec ts = {1, 500000000};
-        nanosleep(&ts, NULL);
-    }
-
-    int has_tf1_upd = 0;
-    int has_sound = 0;
-    if (tf1_on_sdcard) {
-        reconcile_config_file("/mnt/sdcard/baseos.conf");
-        has_sound = is_nonempty_file("/mnt/sdcard/startup_sound.wav");
-    } else {
-        (void)mkdir("/mnt/system", 0755);
-        if (mount("/dev/mmcblk0p7", "/mnt/system", "vfat", MS_RDONLY, NULL) == 0) {
-            reconcile_config_file("/mnt/system/baseos.conf");
-            has_tf1_upd = has_extension_file("/mnt/system", ".bosupd");
-            has_sound = is_nonempty_file("/mnt/system/startup_sound.wav");
-            (void)umount("/mnt/system");
-        }
-    }
-    if (has_tf1_upd && is_executable("/usr/sbin/baseos-update")) {
-        char *u_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};
-        (void)run_cmd_wait(u_argv, 1);
-    }
-    if (is_regular_file("/usr/share/baseos/native/capsule.bin") &&
-        is_executable("/usr/sbin/native-health")) {
-        char *w_argv[] = {"/usr/sbin/native-health", "--sync-wake-dram", NULL};
-        (void)run_cmd_wait(w_argv, 1);
-    }
     if (has_sound && is_executable("/usr/sbin/baseos-startup-sound")) {
+        int lfd = open("/run/startup-sound.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (lfd >= 0) {
+            dup2(lfd, STDOUT_FILENO);
+            dup2(lfd, STDERR_FILENO);
+            if (lfd > 2) close(lfd);
+        }
         char *s_argv[] = {"/usr/sbin/baseos-startup-sound", NULL};
-        spawn_detached(s_argv, 0);
+        (void)run_cmd_wait(s_argv, 0);
     }
+    if (system_mounted)
+        (void)umount("/mnt/system");
     _exit(0);
-}
-
-static int tf2_slot_active(void)
-{
-    if (is_block_device("/dev/mmcblk1") || is_block_device("/dev/mmcblk1p1"))
-        return 1;
-    char ios_path[300] = "";
-    return find_tf2_ios_path(ios_path, sizeof(ios_path)) && tf2_powered(ios_path);
 }
 
 static void spawn_usr_lib_readahead(void)
@@ -900,7 +989,22 @@ static void spawn_usr_lib_readahead(void)
     (void)syscall(SYS_ioprio_set, 1, 0, 3 << 13);
     int fd = open(USR_LIB_IMAGE, O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
-        (void)readahead(fd, 0, USR_LIB_HOT_BYTES);
+        /* Linux 4.9 clamps single readahead() calls to bdi->ra_pages (128 KiB),
+         * so stream the sorted hot prefix sequentially with buffered reads. */
+        const size_t chunk_cap = 256u * 1024u;
+        unsigned char *buf = malloc(chunk_cap);
+        if (buf) {
+            size_t done = 0;
+            while (done < USR_LIB_HOT_BYTES) {
+                size_t want = USR_LIB_HOT_BYTES - done;
+                if (want > chunk_cap) want = chunk_cap;
+                ssize_t n = read(fd, buf, want);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                done += (size_t)n;
+            }
+            free(buf);
+        }
         close(fd);
     }
     _exit(0);
@@ -1008,8 +1112,9 @@ static int run_sysinit(void)
     (void)mkdir("/var/empty", 0755);
     symlink_force("/run", "/var/run");
 
-    /* Start GPU module and native boot acceptance before /data mount: neither
-     * reads /data, so both overlap any /data ext4 journal replay completely. */
+    /* Start read-only early work in parallel before /data mount: GPU module,
+     * native boot acceptance, and read-only TF2 slot wait. No storage writes
+     * (GPT expansion, card mounts, or FAT repair) occur until acceptance passes. */
     pid_t gpu_pid = fork();
     if (gpu_pid == 0) {
         (void)load_module("/lib/modules/mali_kbase.ko", "");
@@ -1017,47 +1122,10 @@ static int run_sysinit(void)
     }
     int health_rd = -1;
     pid_t health_pid = accept_native_boot_start(&health_rd);
-
-    /* First-boot GPT expansion (3 sysfs reads -> no-op on normal boots). */
-    maybe_expand_storage();
-
-    /* Check MENU held before touching any card so USB-storage boots never mount
-     * exported storage. On normal boots, run TF2 wait + card mount on sdc2 in
-     * parallel with /data mount on sdc0. */
-    int menu_held = menu_button_held();
-    (void)mkdir("/mnt/sdcard", 0755);
-
-    struct card_result {
-        int mounted;
-        int tf1_on_sdcard;
-        char fstype[16];
-        char prev_fstype[16];
-    } card_res;
-    memset(&card_res, 0, sizeof(card_res));
-    int card_pfd[2] = {-1, -1};
-    pid_t card_pid = -1;
-    if (!menu_held && pipe2(card_pfd, O_CLOEXEC) == 0) {
-        card_pid = fork();
-        if (card_pid == 0) {
-            close(card_pfd[0]);
-            wait_for_tf2();
-            struct card_result r;
-            memset(&r, 0, sizeof(r));
-            r.mounted = mount_frontend_card(&r.tf1_on_sdcard, r.fstype, sizeof(r.fstype),
-                                            r.prev_fstype, sizeof(r.prev_fstype));
-            char link_buf[64];
-            ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
-            if (ln < 0 || (size_t)ln != 11 || memcmp(link_buf, "/mnt/sdcard", 11) != 0)
-                symlink_force("/mnt/sdcard", "/mnt/SDCARD");
-            (void)write(card_pfd[1], &r, sizeof(r));
-            close(card_pfd[1]);
-            _exit(0);
-        }
-        close(card_pfd[1]);
-        if (card_pid < 0) {
-            close(card_pfd[0]);
-            card_pfd[0] = -1;
-        }
+    pid_t tf2_pid = fork();
+    if (tf2_pid == 0) {
+        wait_for_tf2();
+        _exit(0);
     }
 
     (void)mkdir("/data", 0755);
@@ -1071,89 +1139,119 @@ static int run_sysinit(void)
     trim_data_cache_if_low();
     symlink_force("/data/bluetooth", "/var/lib/bluetooth");
 
-    int headphone_pop_fix = 0;
-    if (!menu_held)
-        headphone_pop_fix = apply_cached_config();
-
     setup_timezone_entropy_machine_id();
 
-    /* Join GPU first so speaker amp loads cleanly without squashfs contention,
-     * then kick off idle raw readahead of sorted usr-lib.sqfs while sdc0 is idle. */
     if (gpu_pid > 0) {
         int st = 0;
         while (waitpid(gpu_pid, &st, 0) < 0 && errno == EINTR) {}
     }
-    if (!menu_held && is_regular_file("/lib/modules/h700_speaker_amp.ko")) {
-        char logline[64];
-        int ln = snprintf(logline, sizeof(logline), "h700_amp: headphone_pop_fix=%s\n",
-                          headphone_pop_fix ? "true" : "false");
-        if (ln > 0) (void)write_file_mode("/run/h700-speaker-amp.log", logline, (size_t)ln, 0644);
-        char params[48];
-        snprintf(params, sizeof(params), "apply=1 headphone_pop_fix=%d", headphone_pop_fix);
-        (void)load_module("/lib/modules/h700_speaker_amp.ko", params);
-    }
-    /* Only pre-read usr-lib.sqfs on two-card (TF2) boots where sdc0 is idle
-     * while sdc2 mounts the frontend card; on TF1-only boots sdc0 serves both
-     * rootfs and /mnt/sdcard under elevator=noop. */
-    if (!menu_held && tf2_slot_active())
-        spawn_usr_lib_readahead();
 
-    int usb_storage_mode = 0;
-    if (menu_held) {
-        wait_for_tf2();
-        accept_native_boot_finish(health_pid, health_rd, 0);
-        health_pid = -1;
-        if (is_executable("/usr/sbin/usb-storage-mode")) {
-            char *u_argv[] = {"/usr/sbin/usb-storage-mode", "prepare", NULL};
-            if (run_cmd_wait(u_argv, 0) == 0) {
-                usb_storage_mode = 1;
-                if (is_executable("/usr/sbin/baseos-config")) {
-                    char *cfg_argv[] = {"/usr/sbin/baseos-config", "/dev/null", NULL};
-                    (void)run_cmd_wait(cfg_argv, 1);
-                } else {
-                    (void)apply_cached_config();
-                }
-            }
-        }
-        if (!usb_storage_mode) {
-            card_res.mounted = mount_frontend_card(&card_res.tf1_on_sdcard,
-                                                   card_res.fstype, sizeof(card_res.fstype),
-                                                   card_res.prev_fstype, sizeof(card_res.prev_fstype));
-            char link_buf[64];
-            ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
-            if (ln < 0 || (size_t)ln != 11 || memcmp(link_buf, "/mnt/sdcard", 11) != 0)
-                symlink_force("/mnt/sdcard", "/mnt/SDCARD");
-        }
-    } else if (card_pid > 0) {
-        size_t got = 0;
-        unsigned char *dst = (unsigned char *)&card_res;
-        while (got < sizeof(card_res)) {
-            ssize_t n = read(card_pfd[0], dst + got, sizeof(card_res) - got);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) break;
-            got += (size_t)n;
-        }
-        close(card_pfd[0]);
-        int st = 0;
-        while (waitpid(card_pid, &st, 0) < 0 && errno == EINTR) {}
-    }
+    /* Native acceptance must succeed before any GPT/FAT writes, updater, USB,
+     * radio, or frontend handoff. Fails closed on launch or wait error. */
+    accept_native_boot_finish(health_pid, health_rd);
 
-    /* Native acceptance must finish before any updater, USB/radio, or frontend. */
-    accept_native_boot_finish(health_pid, health_rd, card_res.mounted);
+    /* First-boot GPT expansion (after /data + native acceptance; 3 sysfs reads -> no-op). */
+    maybe_expand_storage();
 
     if (is_regular_file("/data/update/state") && is_executable("/usr/sbin/baseos-update")) {
         char *bc_argv[] = {"/usr/sbin/baseos-update", "boot-check", NULL};
         (void)run_cmd_wait(bc_argv, 0);
     }
-    if (!usb_storage_mode && card_res.mounted) {
-        if (has_extension_file("/mnt/sdcard", ".bosupd") &&
-            is_executable("/usr/sbin/baseos-update")) {
+
+    int menu_held = menu_button_held();
+    int wake_rd = -1;
+    pid_t wake_pid = (!menu_held) ? sync_wake_dram_start(&wake_rd) : 0;
+
+    if (tf2_pid > 0) {
+        int st = 0;
+        while (waitpid(tf2_pid, &st, 0) < 0 && errno == EINTR) {}
+    } else {
+        wait_for_tf2();
+    }
+
+    (void)mkdir("/mnt/sdcard", 0755);
+    int usb_storage_mode = 0;
+    if (menu_held && is_executable("/usr/sbin/usb-storage-mode")) {
+        char *u_argv[] = {"/usr/sbin/usb-storage-mode", "prepare", NULL};
+        if (run_cmd_wait(u_argv, 0) == 0) {
+            usb_storage_mode = 1;
+            if (is_executable("/usr/sbin/baseos-config")) {
+                char *cfg_argv[] = {"/usr/sbin/baseos-config", "/dev/null", NULL};
+                (void)run_cmd_wait(cfg_argv, 1);
+            } else {
+                (void)apply_cached_config();
+            }
+        }
+    }
+
+    if (!usb_storage_mode) {
+        int tf1_on_sdcard = 0;
+        char fstype[16] = "", prev_fstype[16] = "";
+        int card_mounted = mount_frontend_card(&tf1_on_sdcard, fstype, sizeof(fstype),
+                                               prev_fstype, sizeof(prev_fstype));
+        char link_buf[64];
+        ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
+        if (ln < 0 || (size_t)ln != 11 || memcmp(link_buf, "/mnt/sdcard", 11) != 0)
+            symlink_force("/mnt/sdcard", "/mnt/SDCARD");
+        if (card_mounted && fstype[0] && strcmp(fstype, prev_fstype) != 0)
+            (void)write_file_mode(CACHE_FSTYPE, fstype, strlen(fstype), 0644);
+
+        /* Scan TF1 synchronously for baseos.conf, *.bosupd, and startup_sound.wav
+         * so updated credentials/headphone_pop_fix take effect immediately and
+         * TF1 updates never run concurrently with a frontend. */
+        int has_upd = card_mounted && has_extension_file("/mnt/sdcard", ".bosupd");
+        int has_sound = 0;
+        int system_mounted = 0;
+        const char *conf_path = NULL;
+        if (card_mounted && tf1_on_sdcard) {
+            conf_path = "/mnt/sdcard/baseos.conf";
+            has_sound = is_nonempty_file("/mnt/sdcard/startup_sound.wav");
+        } else {
+            (void)mkdir("/mnt/system", 0755);
+            if (mount("/dev/mmcblk0p7", "/mnt/system", "vfat", MS_RDONLY, NULL) == 0) {
+                system_mounted = 1;
+                conf_path = "/mnt/system/baseos.conf";
+                if (!has_upd) has_upd = has_extension_file("/mnt/system", ".bosupd");
+                has_sound = is_nonempty_file("/mnt/system/startup_sound.wav");
+            }
+        }
+
+        int headphone_pop_fix = resolve_config(conf_path);
+
+        if (has_upd && is_executable("/usr/sbin/baseos-update")) {
+            if (system_mounted) {
+                (void)umount("/mnt/system");
+                system_mounted = 0;
+            }
+            write_boot_header_and_flush(
+                card_mounted ? "/mnt/sdcard/baseos-boot.log" : "/tmp/baseos-boot.log",
+                card_mounted);
             char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};
             (void)run_cmd_wait(up_argv, 0);
         }
-        spawn_post_mount_reconcile(card_res.tf1_on_sdcard,
-                                   card_res.fstype[0] ? card_res.fstype : NULL,
-                                   card_res.prev_fstype[0] ? card_res.prev_fstype : NULL);
+
+        if (wake_pid == 0 && menu_held)
+            wake_pid = sync_wake_dram_start(&wake_rd);
+        sync_wake_dram_finish(wake_pid, wake_rd);
+
+        if (is_regular_file("/lib/modules/h700_speaker_amp.ko")) {
+            char logline[64];
+            int llen = snprintf(logline, sizeof(logline), "h700_amp: headphone_pop_fix=%s\n",
+                                headphone_pop_fix ? "true" : "false");
+            if (llen > 0) (void)write_file_mode("/run/h700-speaker-amp.log", logline, (size_t)llen, 0644);
+            char params[48];
+            snprintf(params, sizeof(params), "apply=1 headphone_pop_fix=%d", headphone_pop_fix);
+            (void)load_module("/lib/modules/h700_speaker_amp.ko", params);
+        }
+
+        /* Defer /mnt/system unmount (~60 ms RCU wait) and optional startup sound
+         * to an adopted child after amp attach, matching rcS. */
+        spawn_system_cleanup(system_mounted, has_sound);
+
+        /* Pre-read sorted usr-lib.sqfs hot prefix only on two-card (TF2) boots
+         * where sdc0 is idle while sdc2 serves the frontend. */
+        if (card_mounted && !tf1_on_sdcard)
+            spawn_usr_lib_readahead();
     }
 
     char wifi_s[16], bt_s[16];

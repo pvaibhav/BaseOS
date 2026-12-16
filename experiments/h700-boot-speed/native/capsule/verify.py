@@ -51,28 +51,37 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
    # Only allow temporary I-cache enable (SCTLR.I), exact SCTLR restore, and ICIALLU.
    if raw_w==bytes.fromhex('103f01ee'):mcr_ops[ad]=('sctlr-icache-on',a.UC_ARM_REG_R3)
    elif raw_w==bytes.fromhex('101f01ee'):mcr_ops[ad]=('sctlr-restore',a.UC_ARM_REG_R1)
-   elif raw_w==bytes.fromhex('151f07ee'):mcr_ops[ad]=('iciallu',a.UC_ARM_REG_R1)
+   elif raw_w==bytes.fromhex('151f07ee'):mcr_ops[ad]=('iciallu-exit',a.UC_ARM_REG_R1)
+   elif raw_w==bytes.fromhex('153f07ee'):mcr_ops[ad]=('iciallu-r3',a.UC_ARM_REG_R3)
    else:raise AssertionError(('forbidden mcr in outer',hex(ad),raw_w.hex(),ins.op_str))
  barriers += [0x50000 + pc - syms['copy_start'] for pc in barriers if syms['copy_start'] <= pc < syms['copy_end']]
  for pc,op in list(mcr_ops.items()):
   if syms['copy_start'] <= pc < syms['copy_end']:mcr_ops[0x50000 + pc - syms['copy_start']]=op
  state=dict(name=name,variant=variant,outcome=None,events=[],write_ranges={},initial_pair=list(map(hex,pair)),media_byte=media,min_stack=0x57000,privileged=[],fault=fault)
- sctlr_live=[sctlr];iciallu_done=[False]
+ sctlr_live=[sctlr];iciallu_done=[False];pre_enable_iciallu=[False];stub_iciallu=[False];stub_dirty=[False]
  copied=[False];counts={};drops={};faults=set((fault or '').split('+'));allowed_writes={COOKIE,MARKER,CFG,MODE,CTRL} if variant=='protocol' else set()
  stub_size=syms['copy_end']-syms['copy_start']
  def event(kind,pc,address=None,value=None):
   state['events'].append(dict(kind=kind,pc=hex(pc),**({'address':hex(address),'value':hex(value)} if address is not None else {})))
  def code(mc,pc,size,data):
   if pc==syms['refuse']:state['outcome']='refused';mc.emu_stop();return
-  if pc==0x50000:copied[0]=True
+  if pc==0x50000:
+   assert stub_iciallu[0] and not stub_dirty[0],('branched to 0x50000 without ICIALLU after stub copy',stub_iciallu[0],stub_dirty[0])
+   copied[0]=True
   if pc==0x20000 and copied[0]:state['outcome']='inner-entry';mc.emu_stop();return
   if pc==syms['entry']+20:
    assert bytes(mc.mem_read(pc,4))==bytes.fromhex('101f11ee');mc.reg_write(a.UC_ARM_REG_R1,sctlr);mc.reg_write(a.UC_ARM_REG_PC,pc+4);state['privileged'].append(dict(pc=hex(pc),op='read-SCTLR',value=hex(sctlr)))
   elif pc in mcr_ops:
    op,reg=mcr_ops[pc];val=mc.reg_read(reg)
-   if op=='sctlr-icache-on':assert val==(sctlr|0x1000),(hex(val),hex(sctlr));sctlr_live[0]=val;iciallu_done[0]=False
+   if op=='sctlr-icache-on':
+    assert pre_enable_iciallu[0],'enabled I-cache without prior ICIALLU'
+    assert val==(sctlr|0x1000),(hex(val),hex(sctlr));sctlr_live[0]=val;iciallu_done[0]=False
    elif op=='sctlr-restore':assert val==sctlr,(hex(val),hex(sctlr));sctlr_live[0]=val;iciallu_done[0]=False
-   elif op=='iciallu':assert val==0 and sctlr_live[0]==sctlr;iciallu_done[0]=True
+   elif op=='iciallu-r3':
+    assert val==0
+    if sctlr_live[0]==sctlr:pre_enable_iciallu[0]=True
+    elif stub_dirty[0]:stub_iciallu[0]=True;stub_dirty[0]=False
+   elif op=='iciallu-exit':assert val==0 and sctlr_live[0]==sctlr;iciallu_done[0]=True
    state['privileged'].append(dict(pc=hex(pc),op=op,value=hex(val)))
    mc.reg_write(a.UC_ARM_REG_PC,pc+4)
   elif pc in barriers:event('barrier',pc)
@@ -91,7 +100,7 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
    return
   if syms['saved_context']<=at and at+size<=syms['saved_context']+72:region='entry-context'
   elif 0x56000<=at and at+size<=0x57000:region='private-stack';state['min_stack']=min(state['min_stack'],at)
-  elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub'
+  elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub';stub_dirty[0]=True;stub_iciallu[0]=False
   elif 0x52000<=at and at+size<=0x52048:region='copy-context'
   elif copied[0] and 0x20000<=at and at+size<=0x30000:region='selected-output'
   elif route=='resume' and not copied[0] and 0x21038<=at and at+size<=0x210b8:region='wake-dram-block'

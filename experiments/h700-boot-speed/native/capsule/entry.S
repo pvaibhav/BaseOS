@@ -16,6 +16,10 @@ entry:
  ldr r2,=0x1005
  tst r1,r2
  bne refuse
+ mov r3,#0
+ mcr p15,0,r3,c7,c5,0
+ dsb sy
+ isb sy
  orr r3,r1,#0x1000
  mcr p15,0,r3,c1,c0,0
  isb sy
@@ -42,6 +46,9 @@ entry:
  bne refuse
  mov r1,#0xc000
 selected:
+ dsb sy
+ mov r3,#0
+ mcr p15,0,r3,c7,c5,0
  dsb sy
  isb sy
  ldr pc,=0x50000

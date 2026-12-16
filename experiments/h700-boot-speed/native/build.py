@@ -326,6 +326,8 @@ char *strrchr(const char *, int);
                    ("contract.json", "build.py", "entry.S", "capsule.c", "payloads.S", "include/string.h")]
     source_boot0 = (inventory / "boot0.bin").read_bytes()
     default_bmp_path = ROOT / "work" / target / "bootlogo.bmp"
+    if not default_bmp_path.is_file():
+        subprocess.run([str(ROOT / "tools/make-bootlogo.sh"), target], check=True)
     default_bmp = default_bmp_path.read_bytes()
     logo_w, logo_h = policy["boot_logo"]["width"], policy["boot_logo"]["height"]
     assert len(default_bmp) >= 54 and default_bmp[:2] == b"BM"
@@ -347,7 +349,19 @@ char *strrchr(const char *, int);
     assert len(default_logo_lz4) <= 0x10000, f"default logo LZ4 exceeds 64 KiB: {len(default_logo_lz4)}"
     full_sectors = len(default_bmp) // 512
     assert full_sectors >= 4
-    sample_secs = (0, full_sectors // 3, full_sectors // 2, (full_sectors * 2) // 3)
+    # Sample sector 0 (BMP header + bottom edge) plus three spread peak-entropy
+    # sectors inside the rendered artwork so editing the center logo never
+    # collides with flat background sectors.
+    rich_secs = [s for s in range(1, full_sectors)
+                 if len(set(default_bmp[s * 512:(s + 1) * 512])) > 10]
+    if len(rich_secs) >= 3:
+        n = len(rich_secs)
+        bands = (rich_secs[:n // 3], rich_secs[n // 3:(2 * n) // 3], rich_secs[(2 * n) // 3:])
+        picks = [max(band, key=lambda s: len(set(default_bmp[s * 512:(s + 1) * 512]))) for band in bands]
+        sample_secs = (0, picks[0], picks[1], picks[2])
+    else:
+        sample_secs = (0, full_sectors // 3, full_sectors // 2, (full_sectors * 2) // 3)
+    assert list(sample_secs) == sorted(set(sample_secs)) and sample_secs[-1] < full_sectors
     sample_crcs = tuple(zlib.crc32(default_bmp[s * 512:(s + 1) * 512]) & 0xffffffff for s in sample_secs)
     default_logo_fnv = fnv(default_bmp)
     default_logo_pixel_fnv = fnv(bytes(default_argb))
@@ -392,12 +406,10 @@ char *strrchr(const char *, int);
     display_spec = importlib.util.spec_from_file_location("native_display_builder", HERE / "build-display.py")
     display = importlib.util.module_from_spec(display_spec)
     display_spec.loader.exec_module(display)
-    display_manifest = display.build(output, target, policy, generation)
-    with (output / "early-display-generated.h").open("a") as stream:
-        stream.write(f"#define BASEOS_DEFAULT_LOGO_BYTES {len(default_bmp)}u\n"
-                     f"#define BASEOS_DEFAULT_LOGO_FNV 0x{default_logo_fnv:08x}u\n"
-                     f"#define BASEOS_DEFAULT_LOGO_PIXEL_FNV 0x{default_logo_pixel_fnv:08x}u\n"
-                     f"#define BASEOS_DEFAULT_LOGO_LZ4_BYTES {len(default_logo_lz4)}u\n")
+    display_manifest = display.build(
+        output, target, policy, generation,
+        default_logo=dict(bytes=len(default_bmp), fnv=default_logo_fnv,
+                          pixel_fnv=default_logo_pixel_fnv, lz4_bytes=len(default_logo_lz4)))
     if kernel_probes:
         subprocess.run([clang, "--target=aarch64-none-elf", "-c", str(HERE / "kernel-trace64.S"),
                         "-o", str(output / "trampoline.o")], check=True)
