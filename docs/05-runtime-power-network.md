@@ -6,10 +6,10 @@
 See [boot performance](09-boot-profiling.md) for measurement instructions and
 the acceptance ceiling.
 
-`rcS` loads `mali_kbase.ko` in the background so it overlaps storage and
-service startup. `frontend-session` waits a bounded time for `/dev/mali0`
-before handoff. Ordinary boots leave the bootloader logo untouched until the
-frontend renders its first frame.
+`baseos-init` loads `mali_kbase.ko` in parallel with `/data` mount and
+acceptance, and waits a bounded time for `/dev/mali0` before frontend handoff.
+Ordinary boots leave the bootloader logo untouched until the frontend renders
+its first frame.
 
 ## 2. Deep sleep
 
@@ -22,7 +22,7 @@ suspend. This value stops the USB host controllers and removes the hall sensor
 from the wake set, so POWER wakes the device but opening the lid alone does
 not. Non-SP kernels do not expose `os_sleep` and use the full USB-stop path.
 
-When the fast native loader is installed, `rcS` (and `baseos-boot-migrate`
+When the fast native loader is installed, `baseos-init` (and `baseos-boot-migrate`
 after installing it) runs `native-health --sync-wake-dram` so the boot
 capsule's sector-16 header (the small entry wrapper loaded first from the card;
 see [fast boot](12-kernel-gzip.md)) holds this unit's own memory settings. On
@@ -33,9 +33,9 @@ moving a card to a different unit updates the header on its next boot.
 ## 3. Wi-Fi
 
 BaseOS owns interface startup. On targets without Wi-Fi or Bluetooth (such as
-RG28XX), `rcS` skips the radio subshell completely. Otherwise, like stock, `rcS`
-loads `rtl_btlpm.ko` during early boot. After 3.8 s uptime, the background task
-loads `h700_late_sdc1.ko` (starting the `sdc1` SDIO controller held back by the
+RG28XX), `baseos-init` skips `baseos-wifi-init` completely. Otherwise, like
+stock, `baseos-wifi-init` loads `rtl_btlpm.ko` during early boot. After 3.8 s
+uptime, it loads `h700_late_sdc1.ko` (starting the `sdc1` SDIO controller held back by the
 native boot DTB), asks the vendor WLAN controller to discard any stale SDIO
 card, waits up to one second for it to disappear, and then loads `8821cs.ko`.
 Without this ordering, the driver probe on H700 devices can fail with `-123` and
@@ -98,7 +98,7 @@ changing the configured hostname. Set distinct hostnames for stable addresses.
 ### Speaker and headphone pop repair
 
 Each rootfs includes `h700_speaker_amp.ko`, built for its exact vendor kernel.
-`rcS` loads it after reading settings and before the frontend starts audio.
+`baseos-init` loads it after resolving settings and before the frontend starts audio.
 The module gates the speaker amplifier around codec power transitions. It also
 filters GPIO writes from the jack worker so they cannot turn on an idle
 amplifier. Other GPIOs and the vendor's jack detection stay under vendor
@@ -133,7 +133,7 @@ rootfs includes `snd-hwdep.ko`, `snd-usbmidi-lib.ko` and `snd-usb-audio.ko`,
 built from the vendor kernel configuration with `CONFIG_SND_USB_AUDIO=m`.
 The other targets have the driver built in and ship no modules.
 
-`rcS` loads the three modules in dependency order in the background, so the
+`baseos-init` loads the three modules in dependency order in the background, so the
 frontend does not wait for them. A USB DAC or headset that is connected in
 OTG host mode then shows up as an additional ALSA card after the built-in
 cards. See [USB adb and OTG](08-usb-adb-and-otg.md) for USB role selection.
@@ -161,7 +161,7 @@ and PortMaster ports). Both drive the vibration motor at full battery voltage
 with plain on/off control, which feels harsh and ignores rumble intensity.
 
 Each rootfs ships `h700_rumble_pwm.ko` (compiled alongside the audio module in
-`build-audio-module.sh` and loaded in the background by `rcS`). It wraps both
+`build-audio-module.sh` and loaded in the background by `baseos-init`). It wraps both
 paths with a 50 Hz software PWM timer:
 
 - Boolean writes to `moto` are capped at `max_duty_pct` (default **60%**).
@@ -234,7 +234,7 @@ Place `startup_sound.wav` at the root of TF1's BASEOS partition. The tested
 format is 48 kHz stereo, signed 16-bit PCM WAV. BaseOS bundles no audio file.
 Remove or rename the file for a silent startup.
 
-`rcS` starts `baseos-startup-sound` in the background after the audio repair.
+`baseos-init` starts `baseos-startup-sound` in the background after the audio repair.
 The helper reuses TF1's existing mount. When TF2 hosts the frontend, it mounts
 TF1 read-only under `/run/startup-sound-tf1` and releases that private mount
 after playback. It never searches TF2. A missing or empty file leaves the audio

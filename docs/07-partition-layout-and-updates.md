@@ -132,7 +132,7 @@ confirmation, go to `baseos-boot.log`; see [boot I/O](10-boot-io-audit.md).
 
 ## 5. Trial and rollback
 
-`rcS` calls `baseos-update boot-check` before starting the frontend. The check
+`baseos-init` calls `baseos-update boot-check` before starting the frontend. The check
 increments an open trial's attempt count and flips back on the third boot that
 reaches it without confirmation. `frontend-session` confirms the trial when the
 session starts, even with no frontend installed, and then removes the trial

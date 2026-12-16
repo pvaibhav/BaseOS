@@ -2,7 +2,7 @@
 
 The active rootfs is a 512 MiB ext4 slot that holds BusyBox, harvested vendor
 libraries and BaseOS tools. `/bin`, `/sbin` and `/lib` link into `/usr`. In a
-composed image, `/usr/lib` is a squashfs file that `rcS` mounts over the
+composed image, `/usr/lib` is a squashfs file that `baseos-init` mounts over the
 directory. See [the `/usr/lib` image](#the-usrlib-image).
 
 ## 1. Build inputs
@@ -12,7 +12,7 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 - Static BusyBox and tools that `build-tools.sh` builds: GNU Bash (`/bin/bash`,
   while `/bin/sh` stays BusyBox `ash`), Dropbear, SFTP server, curl with CA
   certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
-  `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-regs`,
+  `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-init`, `baseos-regs`,
   `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
 - Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
   `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
@@ -35,7 +35,7 @@ The rootfs build checks the AArch64 dependency closure and the ARMHF
 loader/libc that `rtk_hciattach` requires. Other ARMHF applications still need
 their own compatibility validation. `baseos-udevd` populates `/run/udev/data`
 for input `event*`/`js*` devices and rebroadcasts `libudev` multicast hotplug
-events (group 2) without shipping `systemd-udevd`. `rcS` links `/dev/fd` to
+events (group 2) without shipping `systemd-udevd`. `baseos-init` links `/dev/fd` to
 `/proc/self/fd` and `build-rootfs.sh` marks `libc.so.6` executable for
 PortMaster compatibility. The build strips debug data from the GPU module with
 ABI checks, and keeps ARMHF libraries as harvested. See
@@ -57,21 +57,25 @@ ABI checks, and keeps ARMHF libraries as harvested. See
 
 The root filesystem stays mounted read-only on non-initramfs boots; writable
 runtime state lives on tmpfs and `/data`. If `/sys/fs/ext4/mmcblk0p5/errors_count`
-is non-zero, `rcS` runs `e2fsck -y` once and logs the result while leaving `/`
+is non-zero, `baseos-init` runs `e2fsck -y` once and logs the result while leaving `/`
 read-only. On a card that still boots through the vendor initramfs, the
-initramfs mounts `/` writable and `rcS` leaves it alone. See
-[boot files](12-kernel-gzip.md). If mounting p6 fails, `rcS` uses tmpfs for
+initramfs mounts `/` writable and `baseos-init` leaves it alone. See
+[boot files](12-kernel-gzip.md). If mounting p6 fails, `baseos-init` uses tmpfs for
 `/data`, and state from that boot does not persist. Shutdown flushes persistent
 mounts; see [power handling](05-runtime-power-network.md).
 
 ### The `/usr/lib` image
 
 `build-image.sh` packs `/usr/lib` into the squashfs file
-`/usr/share/baseos/usr-lib.sqfs` and leaves the directory empty. `rcS` mounts
-the file read-only over `/usr/lib` through a loop device, right after it has
-handled the root filesystem. Everything `rcS` runs before that is static:
-BusyBox and the bundled `e2fsck`. A bare rootfs tree, such as the one the QEMU
-test boots, has no image file and keeps its libraries in the directory.
+`/usr/share/baseos/usr-lib.sqfs` and leaves the directory empty. `manifest/usr-lib.sort`
+packs early kernel modules and frontend startup libraries contiguously at byte 0
+(higher priorities first) ahead of cold libraries and firmware. `baseos-init` mounts
+the file read-only over `/usr/lib` through a loop device right after handling
+the root filesystem. Everything `baseos-init` runs before that is static:
+itself and the bundled `e2fsck`. On two-card (TF2) boots, `baseos-init` streams
+the 14 MiB hot prefix sequentially at idle priority while `sdc0` is idle so
+frontend libraries are already in page cache. A bare rootfs tree, such as the one
+the QEMU test boots, has no image file and keeps its libraries in the directory.
 
 The image exists because the card is slow. It reads about 20 MB/s, and a
 frontend loads most of the 19 MB GPU library before it can draw. The image
@@ -93,7 +97,7 @@ The image has these consequences.
   image. A card on an older release takes the update as before.
 - The kernel caches the compressed blocks as well as the unpacked pages. Both
   are page cache, which the kernel gives up when a program needs the memory.
-- If the image does not mount, no dynamic program can start. `rcS` writes a
+- If the image does not mount, no dynamic program can start. `baseos-init` writes a
   line to the kernel log and carries on with its static tools.
   `frontend-session` does not confirm an update on such a boot, so the third
   failed boot flips back to the previous slot.
@@ -108,50 +112,52 @@ empties the directory.
 
 The kernel, or the vendor initramfs on a card that still has one, runs
 `/init`. This is a regular executable script that executes BusyBox init.
-`/etc/inittab` runs `rcS`, then respawns `frontend-session` and a serial
-getty. It invokes `rcK` on shutdown.
+`/etc/inittab` runs `/usr/sbin/baseos-init sysinit`, then respawns
+`/usr/sbin/baseos-init frontend` (which executes normal frontends directly and
+delegates maintenance, migration, installer, trial, and respawn sessions to
+`frontend-session`) and a serial getty. It invokes `rcK` on shutdown.
 
-`rcS` runs these steps in order:
+`baseos-init sysinit` runs these steps in order:
 
-1. Mount kernel interfaces. Give `/dev/input` the modification time 1, which
-   SDL's gamepad scan needs when SDL runs without `libudev`; see
-   [boot files](12-kernel-gzip.md#a-side-effect-on-devinput). If the kernel
-   mounted `/` read-only and recorded ext4 errors exist, run `e2fsck -y` and
-   leave `/` read-only. Mount the `/usr/lib` image. Link `/dev/fd`, `/dev/stdin`,
-   `/dev/stdout` and `/dev/stderr` into `/proc/self/fd`. Mount the tmpfs
-   filesystems. Apply SP Super Standby where supported. Mount `debugfs` for the
-   HDMI display-control and MENU GPIO interfaces.
+1. Mount kernel interfaces (`/proc`, `/sys`, `/dev`). Give `/dev/input` the
+   modification time 1 via `utimensat`, which SDL's gamepad scan needs without
+   `libudev`; see [boot files](12-kernel-gzip.md#a-side-effect-on-devinput). If
+   the kernel mounted `/` read-only and recorded ext4 errors exist, run
+   `e2fsck -y` and leave `/` read-only. Mount the `/usr/lib` image through a
+   loop device. Link `/dev/fd`, `/dev/stdin`, `/dev/stdout` and `/dev/stderr`
+   into `/proc/self/fd`. Mount `devpts`, `debugfs`, and the tmpfs filesystems
+   (`/dev/shm`, `/tmp`, `/run`, `/var`). Apply SP Super Standby where supported.
 2. Handle charger-origin startup before ordinary initialization; see
    [charger-only boot](11-charger-only-boot.md).
-3. Start Mali in the background. Mount `/data` (pruning `/data/cache/*` if
-   fewer than 24 MiB remain free), accept the native boot
-   (`native-health --accept`), then start `h700_late_usb.ko`,
-   `h700_rumble_pwm.ko`, `h700_panel_refresh.ko`, `baseos-udevd`, and (where
-   shipped) the USB audio modules in the background. Check the system-update
-   trial only when `/data/update/state` exists.
-4. Restore `/run/localtime` inline from `/data/timezone` (deferring `baseos-ntp`
-   by 2 s when enabled), restore entropy, and read the RTC as UTC with
-   `hwclock -u -s`. On targets with Wi-Fi or Bluetooth, start radio
-   initialization in the background: load `rtl_btlpm.ko` first, wait until 3.8 s
-   uptime, then load `h700_late_sdc1.ko` (when present) and `8821cs.ko`. Targets
-   with neither radio skip this subshell. See
-   [runtime notes](05-runtime-power-network.md).
-5. Restore or generate the machine ID, then run first-boot storage expansion
-   only when sysfs geometry shows unallocated space past p7.
-6. If the kernel is still identifying a TF2 card, wait for it, but no longer
-   than the end of the handoff budget. An empty slot costs one file read.
-   Sample MENU through the GPIO check in `boot-menu-held`, or use the marker
-   that charger handling kept. Select USB-storage mode before mounting
-   frontend storage.
-7. For normal startup, mount usable TF2 p1 or fall back to TF1 p7. Apply
-   `baseos.conf` from TF1, run `baseos-update apply` only if a `*.bosupd` file
-   is present, sync per-unit wake memory settings (`native-health --sync-wake-dram`),
-   and start the speaker-amp repair and optional startup sound. When TF1 was
-   mounted only for its settings, unmount it in the background, because the
-   unmount takes about 60 ms. Storage mode uses configuration defaults and skips
-   card access, update application, audio repair and startup sound.
-8. Start SSH/SFTP and USB adb through `/etc/init.d/dev` in the background after
-   a 2 s delay so they do not contend with the frontend's first frame.
+3. Run read-only early work in parallel: load `mali_kbase.ko`, start
+   `native-health --accept`, wait for a TF2 card if powered, mount `/data`
+   (pruning `/data/cache/*` if fewer than 24 MiB remain free), and restore
+   `/run/localtime`, entropy, and `/run/machine-id`. Join `mali_kbase.ko` and
+   `native-health --accept` fail-closed before any storage writes occur.
+4. Run first-boot storage expansion only when sysfs geometry shows unallocated
+   space past p7. Check the system-update trial only when `/data/update/state`
+   exists. Sample MENU through `/sys/kernel/debug/gpio` or `/run/boot-menu-held`
+   and start `native-health --sync-wake-dram` in parallel on non-MENU boots.
+   Join the TF2 wait, then select USB-storage mode before mounting frontend
+   storage.
+5. For normal startup (and when USB-storage preparation fails), mount usable
+   TF2 p1 or fall back to TF1 p7. Scan TF1 synchronously (mounting p7 read-only
+   at `/mnt/system` when TF2 is mounted) for `baseos.conf`, `*.bosupd`, and
+   `startup_sound.wav`. Resolve `baseos.conf` through the `/data` cache keyed by
+   `BASEOS_BUILD`, default shadow hash, and `baseos.conf` stamp, running
+   `baseos-config` synchronously on any mismatch. Run `baseos-update apply`
+   synchronously if a `*.bosupd` file is present on either card, finish
+   `native-health --sync-wake-dram` (logging failures to `/data/baseos-boot.log`),
+   and attach `h700_speaker_amp.ko` with the resolved `headphone_pop_fix` value.
+   Defer `/mnt/system` unmount (~60 ms RCU wait) and optional startup sound to
+   an adopted background child, and start idle 14 MiB prefix prefetch of
+   `usr-lib.sqfs` on two-card boots. Storage mode runs `baseos-config /dev/null`
+   and skips card access, updates, wake DRAM sync, audio repair, and startup sound.
+6. Start background services: `h700_rumble_pwm.ko`, `h700_panel_refresh.ko`,
+   `baseos-udevd`, UTC `hwclock -u -s`, `baseos-wifi-init` on targets with Wi-Fi
+   or Bluetooth, deferred `h700_late_usb.ko` (1.5 s) and USB audio modules (1.6 s),
+   deferred `baseos-ntp` (2 s when enabled), and `/etc/init.d/dev` (2 s delay for
+   SSH/SFTP and USB adb). See [runtime notes](05-runtime-power-network.md).
 
 Services that need a network do not block frontend startup. `devtmpfs` provides
 device nodes, and `baseos-udevd` populates `/run/udev/data` for input devices
@@ -204,9 +210,12 @@ see [boot splash](04-boot-splash.md).
 
 ## 5. Configuration and compatibility
 
-`baseos-config` reads TF1's `baseos.conf` before network services start and
-writes `/run/hostname`, `/run/hosts` and `/run/baseos.conf`. `/etc/hostname`
-and `/etc/hosts` link to those generated files. See
+`baseos-init` caches `/run/baseos.conf` and `/run/shadow` under `/data` keyed by
+`BASEOS_BUILD`, the default shadow hash, and TF1's `baseos.conf` metadata and
+hash. Unchanged warm boots apply the cache inline without spawning a shell; any
+edit or build update runs `baseos-config` synchronously before speaker-amp load
+and network services start. `/etc/hostname` and `/etc/hosts` link to the
+generated files in `/run`. See
 [network identity](05-runtime-power-network.md#hostname-and-mdns).
 
 - `systemctl` handles Bluetooth start, restart, stop and `is-active`.

@@ -13,17 +13,18 @@ The optimised module ships in the rootfs and through normal `.bosupd` updates.
 `tests/test-strip-gpu-module.py` covers the stripping checks.
 
 Startup speed also comes from the [fast native boot loader](12-kernel-gzip.md)
-(which starts panel setup while reading the card, unpacks an LZ4 copy of the
-unchanged vendor kernel, and defers five USB host controllers and the Wi-Fi
-SDIO host until userspace), keeping `/` read-only on 1.6.x, and serving
-[`/usr/lib` from an LZ4 squashfs image](01-rootfs-and-init.md#the-usrlib-image)
-so frontends read far fewer bytes from the SD card before drawing their first
-frame.
+(1512 MHz SPL boost, early panel reset, ARMv8 `crc32x` checks, embedded LZ4
+default logo with custom BMP fallback, LZ4 kernel unpack, and deferred USB and
+Wi-Fi controllers), replacing shell startup forks with static C
+[`baseos-init`](01-rootfs-and-init.md#3-init-and-startup-order), keeping `/`
+read-only, and serving [`/usr/lib` from a startup-sorted LZ4 squashfs image](01-rootfs-and-init.md#the-usrlib-image)
+with idle prefix prefetch on two-card systems so frontends read far fewer bytes
+from the SD card before drawing their first frame.
 
 ## Measuring startup
 
-`frontend-session` writes kernel uptime to `/run/boot-frontend-exec` immediately
-before its first frontend `exec`. The marker lives on tmpfs and survives frontend
+`baseos-init frontend` (or `frontend-session` on fallback paths) writes kernel
+uptime to `/run/boot-frontend-exec` immediately before its first frontend `exec`. The marker lives on tmpfs and survives frontend
 respawns. Once per boot `/mnt/sdcard/baseos-boot.log` gets one
 `Startup:` line (below). The log is on TF2 when it is the active frontend card,
 otherwise on TF1's BASEOS partition. Open the log from a computer to read it.
@@ -52,8 +53,9 @@ boot timings.
 
 ### Standard counter-based stages
 
-Every supported H700 target installs `boot-clock`. At the first handoff it reads the
-24 MHz ARM generic counter and `CLOCK_MONOTONIC_RAW` together and logs:
+Every supported H700 target installs `boot-clock`, and `baseos-init frontend`
+reads the 24 MHz ARM generic counter and `CLOCK_MONOTONIC_RAW` inline at the
+first handoff and logs:
 
 ```text
 Startup: 1.45 s before Linux, 1.42 s Linux to menu, 2.87 s total (NextUI)
@@ -85,7 +87,7 @@ reboots on RG SP. Counter zero is **not calibrated to LED-on**, and handoff is
 not the first rendered frame. Cold starts and suspend/resume still need separate
 validation. Other targets use the same interface, but their reset behavior still
 needs physical-device validation. If the counter is missing, unavailable, at an
-unexpected frequency or imprecisely sampled, `frontend-session` falls back to
+unexpected frequency or imprecisely sampled, `baseos-init` and `frontend-session` fall back to
 the existing uptime-only path. See the [measurement evidence](../experiments/rgsp-boot-timing/README.md).
 
 For performance comparisons:

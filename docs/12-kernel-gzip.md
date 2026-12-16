@@ -19,22 +19,29 @@ card:
 
 - **Boot capsule** (`capsule.bin`, 128 KiB at sector 16): the first thing the
   H700 chip's BootROM loads from the SD card. It wraps our fast first-stage
-  loader together with an unmodified copy of stock `boot0`. On normal starts it
-  runs the fast loader; if fallback is requested, it jumps straight to the
-  embedded stock `boot0`. A second stock `boot0` stays untouched at the
-  BootROM's backup slot (sector 512).
+  loader together with an unmodified copy of stock `boot0`. It enables L1
+  I-cache temporarily (with `ICIALLU` before enable, after copying the 32-byte
+  copy stub, and on exit after restoring `SCTLR`), verifies payloads with
+  word-wise FNV, and skips hashing `STOCK` on healthy native boots while
+  keeping full `STOCK` verification on resume, latched, and fallback routes. A
+  second stock `boot0` stays untouched at the BootROM's backup slot (sector 512).
 - **Native SPL** (inside the capsule): U-Boot's Secondary Program Loader
-  (built from mainline U-Boot v2026.10). It runs inside on-chip SRAM,
-  initializes memory automatically across the DDR3, LPDDR3, and LPDDR4 chips
-  used in H700 handhelds, loads the next stage from the card, and hands off to
-  the vendor secure monitor. (On the `stable` 1.5.5 line, it also runs per-unit
-  DRAM timing training and caches the result per chip Silicon ID in sector 16.)
+  (built from mainline U-Boot v2026.10). It runs inside on-chip SRAM, starts
+  panel power and reset immediately at SPL entry, raises `AXP2202 DCDC1` to
+  1160 mV and boosts the CPU to 1512 MHz ahead of MMC and DRAM initialization,
+  initializes memory automatically across DDR3, LPDDR3, and LPDDR4 chips,
+  verifies `firmware.bin` and `image.bin` with ARMv8 `crc32x`, matches the
+  default `p2` bootlogo via four sectors (sector 0 plus three high-entropy
+  artwork sectors) to skip reading 900+ KiB when unmodified, and hands off to
+  the vendor secure monitor.
 - **Native loader and LZ4 kernel** (`firmware.bin` at `boot` partition + 40 MiB
   and `image.bin` at `boot` + 48 MiB): a small RAM-only AArch32 loader that
-  starts bringing up the screen while unpacking an LZ4-compressed copy of the
-  vendor kernel, prepares the Linux device tree, and starts Linux. Because it
-  lives at +40 MiB and +48 MiB inside the 64 MiB `boot` partition, it sits
-  completely clear of the stock fallback boot image at offset 0.
+  unpacks an embedded 8 KiB LZ4 default ARGB logo (or falls back to a 4-pixel
+  aligned `-O2` BMP decoder for custom `BOOTLOGO.BMP` artwork on `p2`),
+  overlaps `pixel_fnv` during the backlight wait, unpacks an LZ4-compressed
+  copy of the unchanged vendor kernel, prepares the Linux device tree, and
+  starts Linux. Because it lives at +40 MiB and +48 MiB inside the 64 MiB
+  `boot` partition, it sits clear of the stock fallback boot image at offset 0.
 - **Recovery U-Boot package** (`recovery-toc.bin` at sector 32800): the stock
   U-Boot package with one small patch that disables U-Boot's normal OTA hook
   from rewriting sector 16, so a stock fallback boot does not overwrite the
@@ -52,21 +59,21 @@ the **stock latch** — a flag that survives a reset:
 
 1. When the boot capsule starts a fast boot, it sets the stock latch and arms
    the hardware watchdog.
-2. Once Linux starts, `rcS` runs `native-health --accept` (or
+2. Once Linux starts, `baseos-init` runs `native-health --accept` (or
    `native-health --accept-charger` on charger-only boots). It checks that the
    running loader's generation matches `/etc/baseos/native-generation`, that
    the dynamic loader (`/lib/ld-linux-aarch64.so.1`), display engine, and input
-   devices (`/dev/input/event*`) are ready, and — on normal boots — that the
-   GPU (`/dev/mali0`) is available. Once those pass, it clears the stock latch
-   and disarms the watchdog.
-3. If the fast loader hangs or crashes before Linux reaches `rcS`, the hardware
-   watchdog resets the handheld without leaving an `rcS` log. On normal boots
-   that reach `rcS`, if `native-health` rejects the boot — for instance because
-   a system update just installed a newer root filesystem whose generation
-   differs from the older fast loader still on the card — `rcS` logs the reason
-   to `/data` and waits for the watchdog to reset the handheld. (On charger-only
-   boots, `native-health --accept-charger` runs before `/data` is mounted, so a
-   rejection there also waits for the watchdog without writing to `/data`.)
+   devices (`/dev/input/event*`) are ready, and on normal boots that the GPU
+   (`/dev/mali0`) is available. Once those pass, it clears the stock latch and
+   disarms the watchdog. No storage expansion, writable card mount, or FAT
+   repair runs until acceptance succeeds.
+3. If the fast loader hangs or crashes before Linux reaches `baseos-init`, the
+   hardware watchdog resets the handheld without leaving a boot log. On normal
+   boots that reach `baseos-init`, if `native-health` rejects the boot (or fails
+   to launch), `baseos-init` logs the reason to `/data` and waits for the
+   watchdog to reset the handheld. (On charger-only boots,
+   `native-health --accept-charger` runs before `/data` is mounted, so a
+   rejection there waits for the watchdog without writing to `/data`.)
 4. Because the stock latch is still set after that reset, the boot capsule
    immediately jumps to the embedded stock `boot0`, which boots through the
    recovery U-Boot package and the stock fallback boot image.
@@ -99,10 +106,10 @@ pinned inputs:
 | --- | --- | --- |
 | U-Boot, inside the boot package | One Thumb instruction selects gzip for Android images. | U-Boot can unpack a gzip kernel. |
 | Boot image, kernel | The kernel is stored as gzip level 9 with a fixed timestamp. | The kernel shrinks from ~17 MiB to ~7 MiB on the card, so stock U-Boot reads far less. The unpacked kernel is byte-identical. |
-| Boot image, ramdisk | A 512-byte empty archive replaces the vendor initramfs. | The kernel mounts the root partition directly, and `rcS` handles the checks. |
+| Boot image, ramdisk | A 512-byte empty archive replaces the vendor initramfs. | The kernel mounts the root partition directly, and `baseos-init` handles the checks. |
 | Boot image, header command line | Appends `loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1`. | Only kernel panics print to serial during startup, and RCU grace periods speed up during boot before returning to normal. |
 | Boot package device tree & `boot0` | `debug_mode` changes from 3 to 0. | Silences slow serial-port logging during `boot0` and U-Boot. |
-| Boot package device tree | Marks five USB host controllers as `late` instead of `okay`. | The kernel skips probing them before init; `h700_late_usb.ko` starts them in the background during `rcS`. |
+| Boot package device tree | Marks five USB host controllers as `late` instead of `okay`. | The kernel skips probing them before init; `h700_late_usb.ko` starts them in the background during `baseos-init`. |
 
 The serial console still works normally once Linux is up, and `dmesg` keeps
 every kernel message.
@@ -112,12 +119,12 @@ every kernel message.
 Anbernic's vendor initramfs ran `e2fsck -y` on the root partition and mounted
 it read-write with `noatime,nodiratime,noauto_da_alloc,barrier=0,data=ordered`.
 Without the initramfs, the kernel replays the journal and mounts `/` read-only.
-`rcS` runs the bundled static `e2fsck -y` only when
+`baseos-init` runs the bundled static `e2fsck -y` only when
 `/sys/fs/ext4/mmcblk0p5/errors_count` is non-zero, logs the exit status, and
 keeps `/` mounted read-only (writable runtime files live on tmpfs and `/data`).
 
-Cards that still boot through the vendor initramfs hand `rcS` a writable root,
-and `rcS` leaves it alone, so one root filesystem works cleanly across old and
+Cards that still boot through the vendor initramfs hand `baseos-init` a writable root,
+and `baseos-init` leaves it alone, so one root filesystem works cleanly across old and
 new boot states.
 
 ### Why some USB and Wi-Fi controllers start later
@@ -125,8 +132,8 @@ new boot states.
 The vendor kernel probes each of its six USB host controllers sequentially
 before starting `init`, spending about 0.3 s doing so. Marking EHCI 1, OHCI 1,
 OHCI 2, EHCI 3, and OHCI 3 with status `late` causes the kernel to skip them
-during early boot. `rcS` then loads `h700_late_usb.ko` in the background after
-native boot acceptance; the module flips those nodes back to `okay` and creates
+during early boot. `baseos-init` then loads `h700_late_usb.ko` in the background after
+native boot acceptance (paced 1.5 s past frontend handoff); the module flips those nodes back to `okay` and creates
 their platform devices under the same parent, so their sysfs paths stay
 unchanged.
 
@@ -152,7 +159,7 @@ the modification time at 0. Without udev, SDL's gamepad scanner initializes its
 cached timestamp to 0 and skips scanning `/dev/input` when the directory's
 timestamp is also 0 — causing games and frontends to see no gamepad.
 
-To avoid that bug regardless of boot speed, `rcS` sets `/dev/input`'s
+To avoid that bug regardless of boot speed, `baseos-init` sets `/dev/input`'s
 modification time to 1 right after mounting `/dev`. See the
 [experiment notes](../experiments/h700-boot-speed/README.md#the-gamepad-that-sdl-could-not-find).
 
@@ -163,10 +170,13 @@ modification time to 1 right after mounting `/dev`. See the
   inputs, verifying that only the intended bytes changed. It also derives the
   older v1.3.0 gzip-only hashes so existing cards can be recognized during
   migration. `build-rootfs.sh` copies these files into `/usr/share/baseos/boot-gzip/`.
-- `experiments/h700-boot-speed/native/build-release.py` (called by `build-all.sh`)
-  compiles the fast native loader (`capsule.bin`, `firmware.bin`, `image.bin`,
-  `recovery-toc.bin`, `generation.bin`, and `manifest`) for each model from its
-  prepared inputs, with no device access required.
+- `build-all.sh` runs `tools/make-bootlogo.sh <target>` before calling
+  `experiments/h700-boot-speed/native/build-release.py` so the native loader's
+  embedded LZ4 default logo matches the `bootlogo.bmp` written to `p2`.
+  `build-release.py` compiles the fast native loader (`capsule.bin`,
+  `firmware.bin`, `image.bin`, `recovery-toc.bin`, `generation.bin`, and
+  `manifest`) for each model from its prepared inputs, with no device access
+  required.
 - `build-image.sh <target> --native-release <dir>` writes both the stock
   fallback files and the native loader files onto fresh card images, and copies
   the native files into `/usr/share/baseos/native/` (plus

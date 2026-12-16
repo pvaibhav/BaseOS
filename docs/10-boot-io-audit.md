@@ -3,7 +3,7 @@
 `/run`, `/tmp`, `/var` and `/dev` are RAM-backed; `/proc` and `/sys` are kernel
 interfaces. The root filesystem, `/data` and frontend card are persistent.
 The vendor initramfs mounts the root filesystem read-write on a card that still
-has one; otherwise the kernel mounts `/` read-only and `rcS` keeps it read-only.
+has one; otherwise the kernel mounts `/` read-only and `baseos-init` keeps it read-only.
 `/usr/lib` is a read-only squashfs image stored in the root filesystem.
 
 ## Runtime policy
@@ -29,7 +29,7 @@ has one; otherwise the kernel mounts `/` read-only and `rcS` keeps it read-only.
   `/run/boot-frontend-exec` keeps it across session respawns. Verbose profiling is off.
 - Update checks and storage expansion run before the card is mounted. They use
   `/data/baseos-boot.log` as an early buffer (persistent when p6 mounted).
-  rcS or the next successful session mount appends it to the card log and removes
+  `baseos-init` or the next successful session mount appends it to the card log and removes
   it only after success.
   The routine "already expanded" check logs nothing; only growth and errors do.
 - Session and ADB logs fall back to `/tmp/baseos-boot.log` for missing or
