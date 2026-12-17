@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-wifi_init = (ROOT / 'userspace/overlay/usr/sbin/baseos-wifi-init').read_text()
+wifi_init = (ROOT / 'rootfs/overlay/usr/sbin/baseos-wifi-init').read_text()
 # The Bluetooth wake driver loads at the head of baseos-wifi-init,
 # ahead of the WiFi driver.
 assert wifi_init.index('rtl_btlpm.ko') < wifi_init.index('8821cs.ko')

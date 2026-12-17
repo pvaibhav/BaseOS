@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build one target's H700 fast native boot release (capsule, SPL, loader, recovery TOC)
-# inside the pinned boot/h700/Dockerfile container.
+# inside the pinned bootloader/Dockerfile container.
 # Usage: ./build/scripts/build-native-boot.sh <target>
 # Set BASEOS_NATIVE_HOST=1 to run directly on the host instead of Docker.
 set -eu
@@ -49,20 +49,20 @@ OUT="$HERE/work/$TARGET/native-release"
 rm -rf "$OUT"
 
 if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
-	"${BASEOS_NATIVE_PYTHON:-python3}" "$HERE/boot/h700/native/build-release.py" "$TARGET" "$OUT"
+	"${BASEOS_NATIVE_PYTHON:-python3}" "$HERE/bootloader/native/build-release.py" "$TARGET" "$OUT"
 	exit 0
 fi
 
 # Tag the container image by its Dockerfile hash so different checkouts never
 # collide on a mutable image tag.
-TAG="$(baseos_sha256_file "$HERE/boot/h700/Dockerfile" | cut -c1-12)"
+TAG="$(baseos_sha256_file "$HERE/bootloader/Dockerfile" | cut -c1-12)"
 IMAGE="baseos-h700-boot:$TAG"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-	docker build --platform "$BASEOS_DOCKER_PLATFORM_HOST" -t "$IMAGE" "$HERE/boot/h700"
+	docker build --platform "$BASEOS_DOCKER_PLATFORM_HOST" -t "$IMAGE" "$HERE/bootloader"
 fi
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 	-v "$HERE":/repo \
 	-w /repo \
 	"$IMAGE" \
-	python3 /repo/boot/h700/native/build-release.py "$TARGET" "/repo/work/$TARGET/native-release"
+	python3 /repo/bootloader/native/build-release.py "$TARGET" "/repo/work/$TARGET/native-release"

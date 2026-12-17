@@ -41,7 +41,7 @@ BASEOS_BUILD="$(git -C "$HERE" describe --always --dirty 2>/dev/null || echo unk
   echo "$TOOLS is stale for the current sources (run make tools)" >&2; exit 1; }
 python3 "$HERE/build/tools/source_manifest.py" verify "$WORK/source.json" "$TARGET"
 python3 "$HERE/build/tools/verify_harvest.py" "$WORK/stock-harvest.tar" \
-  "$HERE/build/manifest/harvest.list" "$HERE/devices/devices.json" "$TARGET"
+  "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$TARGET"
 python3 "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.img" "$WORK/boot-gzip"
 
 # Every released rootfs must contain the module built for this exact vendor kernel.
@@ -55,7 +55,7 @@ python3 "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$WORK":/work -v "$TOOLS":/tools:ro \
   -v "$HERE/build/tools/strip_gpu_module.py":/build/strip_gpu_module.py:ro \
-  -v "$HERE/userspace/overlay":/overlay:ro -v "$HERE/userspace/assets":/assets:ro \
+  -v "$HERE/rootfs/overlay":/overlay:ro -v "$HERE/rootfs/assets":/assets:ro \
   -v "$HERE/LICENSE":/repo-LICENSE:ro \
   -v "$HERE/THIRD-PARTY-LICENSES.md":/repo-THIRD-PARTY-LICENSES.md:ro \
   -v "$HERE/licenses":/repo-licenses:ro \

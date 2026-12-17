@@ -14,7 +14,7 @@ import struct
 import gzip
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[1]
 
 
 def replay(target):

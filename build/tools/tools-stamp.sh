@@ -26,7 +26,7 @@ export LC_ALL=C
 
 {
 	printf '%s\n' build/scripts/build-tools.sh
-	find userspace/src -type f \( -name '*.c' -o -name '*.h' \) | sort
+	find rootfs/src -type f \( -name '*.c' -o -name '*.h' \) | sort
 } | while read -r source; do
 	[ -f "$source" ] || continue
 	printf '%s %s\n' "$source" "$(baseos_sha256_file "$source")"

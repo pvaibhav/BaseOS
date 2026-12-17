@@ -24,7 +24,7 @@ Normal builds use the published prepared cache through `fetch-prepared.sh`.
 Preparing new inputs requires an extracted stock or StockMod `.img`; BaseOS
 does not download or unpack multipart vendor archives.
 
-`devices/devices.json` defines eleven target profiles, including `rgsp`. Run
+`devices.json` defines eleven target profiles, including `rgsp`. Run
 `python3 build/tools/device_profile.py list` for the current IDs, or see the
 [device table](../CONTRIBUTING.md#building). Profiles specify model identity,
 filename matching, logo dimensions, rotation and radio capabilities.
@@ -63,7 +63,7 @@ First extract the StockMod download with 7-Zip. For a multipart download, open
 or extract the `.7z.001` file; 7-Zip reads the following volumes on its own.
 BaseOS does not unpack these archives itself. Confirm that extraction produced
 one `.img` whose filename matches the target profile, or its configured
-filename alias in `devices/devices.json`.
+filename alias in `devices.json`.
 
 From the repository root, substitute the target and extracted image path you
 want:
@@ -72,8 +72,8 @@ want:
 TARGET=rg40xxv
 FIRMWARE=/path/to/RG40XXV-...-mod-....img
 
-./scripts/prepare/prepare-stock.sh "$TARGET" "$FIRMWARE"
-./build/scripts/build-tools.sh                         # shared; rerun when userspace/src/ changes
+./build/prepare/prepare-stock.sh "$TARGET" "$FIRMWARE"
+./build/scripts/build-tools.sh                         # shared; rerun when rootfs/src/ changes
 ./build/scripts/build-rootfs.sh "$TARGET"
 ./tests/integration/test-boot-qemu.sh "$TARGET"
 ./build/scripts/build-image.sh "$TARGET"
@@ -93,8 +93,8 @@ build artifacts stay together in the same target directory:
 To list removable media and then flash the image on macOS:
 
 ```sh
-./scripts/device/flash-card.sh "$TARGET"
-./scripts/device/flash-card.sh "$TARGET" diskN
+./build/deploy/flash-card.sh "$TARGET"
+./build/deploy/flash-card.sh "$TARGET" diskN
 ```
 
 The second command asks you to type a confirmation, then destroys all data on
@@ -105,7 +105,7 @@ such as `diskNs1`.
 the target harvest, BaseOS's custom kernel modules (`build/scripts/build-h700-modules.sh` and
 `build/scripts/build-usb-audio-modules.sh`), the PanVK Vulkan driver (`build/scripts/build-vulkan.sh`), and
 the BaseOS overlay. It generates `/etc/baseos-release` and the
-NextUI-compatible `/mnt/vendor/bin/dmenu.bin` model stub from `devices/devices.json`.
+NextUI-compatible `/mnt/vendor/bin/dmenu.bin` model stub from `devices.json`.
 `BASEOS_TARGET` identifies the exact hardware, `BASEOS_DEVICE` is the frontend
 family, and `BASEOS_MODEL_STRING` is the stock-style compatibility value.
 
@@ -204,9 +204,9 @@ coverage.
 ## 5. Flash and optional device validation
 
 ```sh
-./scripts/device/flash-card.sh rg40xxv             # list removable candidates
-./scripts/device/flash-card.sh rg40xxv diskN       # typed confirmation, write, eject
-./scripts/device/validate-on-device.sh rg40xxv DEVICE_IP   # optional post-boot validation
+./build/deploy/flash-card.sh rg40xxv             # list removable candidates
+./build/deploy/flash-card.sh rg40xxv diskN       # typed confirmation, write, eject
+./build/deploy/validate-on-device.sh rg40xxv DEVICE_IP   # optional post-boot validation
 ```
 
 The flasher refuses internal and synthesised disks, and disks smaller than the

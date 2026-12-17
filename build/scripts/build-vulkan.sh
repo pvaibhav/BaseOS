@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/common.sh"
 OUT="$HERE/work/vulkan"
 
-STAMP="$(cd "$HERE" && { echo build/scripts/build-vulkan.sh; find graphics/vulkan -type f | LC_ALL=C sort; } | while read -r f; do
+STAMP="$(cd "$HERE" && { echo build/scripts/build-vulkan.sh; find drivers/vulkan -type f | LC_ALL=C sort; } | while read -r f; do
   printf '%s %s\n' "$f" "$(baseos_sha256_file "$f")"
 done | baseos_sha256_stdin)"
 
@@ -23,13 +23,13 @@ if [ -f "$OUT/.stamp" ] && [ "$(cat "$OUT/.stamp")" = "$STAMP" ] \
   exit 0
 fi
 
-docker build --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -t baseos-vulkan "$HERE/graphics/vulkan"
+docker build --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -t baseos-vulkan "$HERE/drivers/vulkan"
 TMP="$OUT.tmp"
 rm -rf "$TMP"
 mkdir -p "$TMP"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -e HOME=/tmp \
-  -v "$HERE/graphics/vulkan":/src:ro -v "$TMP":/out baseos-vulkan sh /src/build.sh
+  -v "$HERE/drivers/vulkan":/src:ro -v "$TMP":/out baseos-vulkan sh /src/build.sh
 printf '%s\n' "$STAMP" > "$TMP/.stamp"
 rm -rf "$OUT"
 mv "$TMP" "$OUT"

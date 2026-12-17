@@ -34,10 +34,10 @@ rm -f "$CARD"
 cp -c "$IMAGE" "$CARD" 2>/dev/null || cp "$IMAGE" "$CARD"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$WORK":/work:ro -v "$HERE/userspace/src":/src:ro \
+  -v "$WORK":/work:ro -v "$HERE/rootfs/src":/src:ro \
   -v "$CARD":/dev/mmcblk0 \
-  -v "$HERE/userspace/overlay/usr/sbin/baseos-update":/usr/sbin/baseos-update:ro \
-  -v "$HERE/userspace/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/baseos-update":/usr/sbin/baseos-update:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   -e TARGET="$TARGET" -e PAYLOAD_NAME="$(basename "$PAYLOAD")" \
   alpine:3.20 sh -euc '
   apk add -q build-base python3 e2fsprogs e2fsprogs-extra

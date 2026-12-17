@@ -1,5 +1,5 @@
 # Containerized build environment for the H700 fast native bootloader,
-# capsule, and mainline U-Boot SPL (boot/h700/).
+# capsule, and mainline U-Boot SPL (bootloader/).
 # Built host-native so clang, lld, and the AArch64 cross-compiler run at full speed.
 FROM ubuntu:24.04
 

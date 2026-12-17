@@ -67,7 +67,7 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRI
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R9, UC_ARM_REG_SP
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "boot/h700/lib"))
+sys.path.insert(0, str(REPO / "bootloader/lib"))
 import fdt  # noqa: E402
 
 REFERENCE = "rgsp"                      # the model the new image has booted on

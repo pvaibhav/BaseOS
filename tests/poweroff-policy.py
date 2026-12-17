@@ -47,7 +47,7 @@ class Boot:
         self.write("data/update/state", "trial\n")
         for script in ("etc/init.d/rcK", "usr/sbin/baseos-charger",
                        "usr/bin/baseos-splash", "usr/share/baseos/boot-log.sh"):
-            self.write(script, (ROOT / "userspace/overlay" / script).read_bytes(), executable=True)
+            self.write(script, (ROOT / "rootfs/overlay" / script).read_bytes(), executable=True)
         init_bin = Path(os.environ.get("BASEOS_INIT_BIN", "/tmp/baseos-init"))
         if init_bin.is_file():
             self.write("usr/sbin/baseos-init", init_bin.read_bytes(), executable=True)

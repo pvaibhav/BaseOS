@@ -105,7 +105,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
 
 # fbsplash: framebuffer boot splash (Lexend wordmark via freetype).
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/userspace/src":/src:ro alpine:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers pkgconf \
     freetype-dev freetype-static zlib-static libpng-static bzip2-static brotli-static
   gcc -static -O2 $(pkg-config --cflags freetype2) -o /out/fbsplash /src/fbsplash.c \
@@ -114,11 +114,11 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 '
 
 # gptgrow: zero-dependency static tool that grows the last GPT partition to
-# fill the card on first boot (see userspace/src/gptgrow.c).
+# fill the card on first boot (see rootfs/src/gptgrow.c).
 # gptslot: A/B root-slot arithmetic — derives the slot geometry from the GPT
-# and flips partition 5 between the two halves (see userspace/src/gptslot.c).
+# and flips partition 5 between the two halves (see rootfs/src/gptslot.c).
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/userspace/src":/src:ro alpine:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -static -O2 -o /out/gptgrow /src/gptgrow.c
   strip /out/gptgrow
@@ -128,7 +128,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 
 # Early boot helpers: PMIC shutdown, charger input, timing and native acceptance.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/userspace/src":/src:ro alpine:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -static -O2 -Wall -Wextra -o /out/axp-off /src/axp-off.c
   gcc -static -O2 -Wall -Wextra -o /out/charger-wait /src/charger-wait.c

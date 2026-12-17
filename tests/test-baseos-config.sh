@@ -4,12 +4,12 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$HERE/userspace/overlay/usr/sbin/baseos-config"
-INIT_C="$HERE/userspace/src/baseos-init.c"
+SCRIPT="$HERE/rootfs/overlay/usr/sbin/baseos-config"
+INIT_C="$HERE/rootfs/src/baseos-init.c"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/run" "$TMP/bin" "$TMP/sdcard" "$TMP/tf1-data" "$TMP/system"
-export BASEOS_SHADOW_DEFAULT="$HERE/userspace/overlay/etc/shadow"
+export BASEOS_SHADOW_DEFAULT="$HERE/rootfs/overlay/etc/shadow"
 export BASEOS_MKPASSWD_BIN="$TMP/bin/mkpasswd"
 export BASEOS_RUN_ROOT="$TMP/run"
 export BASEOS_RELEASE_FILE="$TMP/release"
@@ -52,7 +52,7 @@ apply
 check_runtime rg34xxsp true
 apply "$TMP/missing"
 check_runtime rg34xxsp true
-apply "$HERE/userspace/assets/baseos.conf"
+apply "$HERE/rootfs/assets/baseos.conf"
 check_runtime rg34xxsp true
 printf 'mdns=false\n' > "$TMP/config"
 apply "$TMP/config"
@@ -89,7 +89,7 @@ apply
 cmp "$BASEOS_SHADOW_DEFAULT" "$TMP/run/shadow" || fail 'missing restores default'
 
 # The exact model ID preserves variant names and is normalized to lowercase.
-for target in $(sed -n 's/      "id": "\([^"]*\)",/\1/p' "$HERE/devices/devices.json"); do
+for target in $(sed -n 's/      "id": "\([^"]*\)",/\1/p' "$HERE/devices.json"); do
 	printf 'BASEOS_TARGET=%s\n' "$(printf '%s' "$target" | tr 'a-z' 'A-Z')" > "$TMP/release"
 	apply
 	check_runtime "$target" true
@@ -150,7 +150,7 @@ check_runtime Last false
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'CHROOT_TEST'
 apk add -q build-base linux-headers busybox-static
-gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 rm -rf /tmp/ch
@@ -264,8 +264,8 @@ sed -e "s|/data/|$TMP/data/|g" \
 	-e "s|/tmp/baseos-boot.log|$TMP/baseos-boot.log|g" \
 	-e "s|/mnt/sdcard|$TMP/sdcard|g" \
 	-e "s|/run/usb-storage-device|$TMP/usb-storage-device|g" \
-	"$HERE/userspace/overlay/usr/share/baseos/boot-log.sh" > "$TMP/boot-log.sh"
-sed '/^# One-time migration/,$d' "$HERE/userspace/overlay/usr/sbin/baseos-update" \
+	"$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh" > "$TMP/boot-log.sh"
+sed '/^# One-time migration/,$d' "$HERE/rootfs/overlay/usr/sbin/baseos-update" \
 	| sed -e "s|/dev/mmcblk0p7|$TMP/tf1|g" \
 		-e "s|/usr/share/baseos/boot-log.sh|$TMP/boot-log.sh|g" \
 		-e "s|/mnt/sdcard|$TMP/sdcard|g" -e "s|/tmp/.baseos-own|$TMP/own|g" \
@@ -309,7 +309,7 @@ services="$(line_of 'spawn_background_services(')"
 [ "$charger" -lt "$storage" ] && [ "$storage" -lt "$config" ] && [ "$config" -lt "$services" ] \
 	|| fail "boot ordering"
 ! grep -Eq 'rename-hostname|rename_hostname|RENAMED|/bin/hostname|avahi-daemon' \
-	"$INIT_C" "$HERE/userspace/src/init"/*.h \
+	"$INIT_C" "$HERE/rootfs/src/init"/*.h \
 	|| fail "obsolete hostname or mDNS boot path"
 
 echo "baseos-config tests passed"

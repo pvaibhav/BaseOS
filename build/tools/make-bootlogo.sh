@@ -21,7 +21,7 @@ mkdir -p "$(dirname "$OUT")"
 # Host-native: compiles a host test binary and writes a BMP. Explicit host
 # platform avoids a cached arm64 image on Intel.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$BASE/userspace/src":/src:ro -v "$BASE/userspace/assets":/assets:ro \
+  -v "$BASE/rootfs/src":/src:ro -v "$BASE/rootfs/assets":/assets:ro \
   -v "$BASE/work/$TARGET":/out \
   -e WIDTH="$PROFILE_BOOTLOGO_WIDTH" -e HEIGHT="$PROFILE_BOOTLOGO_HEIGHT" \
   -e ROTATION="$PROFILE_PANEL_ROTATION_CCW" \

@@ -9,9 +9,9 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # Host-native: shell scripts and stand-ins only. The disposable block nodes are
 # never opened: partition changes, formatting and mounts are all stubbed.
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/userspace/overlay/usr/sbin/expand-storage":/test/expand-storage:ro \
-  -v "$HERE/userspace/assets/baseos.conf":/usr/share/baseos/baseos.conf:ro \
-  -v "$HERE/userspace/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/expand-storage":/test/expand-storage:ro \
+  -v "$HERE/rootfs/assets/baseos.conf":/usr/share/baseos/baseos.conf:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -eu <<'TEST'
 mkdir -p /usr/local/bin /usr/sbin /data /mnt/sdcard
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

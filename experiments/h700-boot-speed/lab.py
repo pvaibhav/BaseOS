@@ -39,7 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(ROOT / "boot/h700/lib"))
+sys.path.insert(0, str(ROOT / "bootloader/lib"))
 sys.path.insert(0, str(ROOT / "build/tools"))
 import fdt  # noqa: E402
 from kernel_gzip import align, checksum, image_id, word  # noqa: E402

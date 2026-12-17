@@ -20,7 +20,7 @@ REPO_LICENSES = [
     "licenses/bzip2/LICENSE",
     "licenses/brotli/LICENSE",
     "licenses/expat/COPYING",
-    "userspace/assets/OFL.txt",
+    "rootfs/assets/OFL.txt",
 ]
 
 TOOL_LICENSES = [
@@ -119,9 +119,9 @@ def check_repo() -> None:
     assert "(LICENSE)" in readme, "README.md missing link to LICENSE"
     assert "(THIRD-PARTY-LICENSES.md)" in readme, "README.md missing link to THIRD-PARTY-LICENSES.md"
 
-    # Every out-of-tree kernel module in kernel/modules/h700-* must declare GPL-2.0.
-    modules = sorted((ROOT / "kernel/modules").glob("h700-*/*.c"))
-    assert modules, "expected out-of-tree kernel module sources in kernel/modules/h700-*"
+    # Every out-of-tree kernel module in drivers/kernel-modules/h700-* must declare GPL-2.0.
+    modules = sorted((ROOT / "drivers/kernel-modules").glob("h700-*/*.c"))
+    assert modules, "expected out-of-tree kernel module sources in drivers/kernel-modules/h700-*"
     for mod in modules:
         src = mod.read_text(encoding="utf-8")
         assert "SPDX-License-Identifier: GPL-2.0" in src, f"{mod} missing GPL-2.0 SPDX header"

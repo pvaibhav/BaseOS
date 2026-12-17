@@ -30,7 +30,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   prepare() {
     python3 /src/build/tools/prepare_stock.py \
       --target rg40xxv --image "$1" --output "$2" \
-      --manifest "$3" --profiles /src/devices/devices.json
+      --manifest "$3" --profiles /src/devices.json
   }
   must_fail() {
     if "$@" >"$T/expected-failure.log" 2>&1; then
@@ -120,7 +120,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
     /usr/sbin/wpa_supplicant > "$T/radio-optional.list"
   python3 /src/build/tools/prepare_stock.py \
     --target rg28xx --image "$T/RG28XX-synthetic.img" --output "$T/rg28" \
-    --manifest "$T/radio-optional.list" --profiles /src/devices/devices.json
+    --manifest "$T/radio-optional.list" --profiles /src/devices.json
   python3 -c "import json; d=json.load(open(\"$T/rg28/source.json\")); assert d[\"harvest\"][\"optional_omissions\"] == [\"/usr/sbin/wpa_supplicant\"]"
 
   cp "$IMG" "$T/RG40XXV-invalid-gpt.img"

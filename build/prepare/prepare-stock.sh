@@ -25,7 +25,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/work":/work \
   -v "$HERE/build/tools":/tools:ro \
   -v "$HERE/build/manifest":/manifest:ro \
-  -v "$HERE/devices/devices.json":/devices.json:ro \
+  -v "$HERE/devices.json":/devices.json:ro \
   alpine:3.20 sh -euc '
     apk add -q python3 e2fsprogs e2fsprogs-extra busybox-static tar
     python3 /tools/prepare_stock.py \

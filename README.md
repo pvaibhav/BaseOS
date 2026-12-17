@@ -113,8 +113,8 @@ Build instructions and technical docs live in [CONTRIBUTING.md](CONTRIBUTING.md)
 ## License
 
 BaseOS's own scripts, userspace tools, and documentation are licensed under the
-[MIT License](LICENSE). Out-of-tree Linux kernel modules (`kernel/modules/h700-*`) and
-U-Boot SPL integration code (`boot/h700/spl/`) are licensed
+[MIT License](LICENSE). Out-of-tree Linux kernel modules (`drivers/kernel-modules/h700-*`) and
+U-Boot SPL integration code (`bootloader/spl/`) are licensed
 under GPL-2.0.
 
 BaseOS releases also bundle third-party open-source software and stock firmware

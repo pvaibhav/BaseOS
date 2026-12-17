@@ -30,7 +30,7 @@ done
 
 for target in $TARGETS; do
 	image="$(python3 "$HERE/build/tools/device_profile.py" find "$FIRMWARE_DIR" "$target")"
-	"$HERE/scripts/prepare/prepare-stock.sh" "$target" "$image"
+	"$HERE/build/prepare/prepare-stock.sh" "$target" "$image"
 done
 
 baseos_ensure_tools "$HERE"

@@ -1,10 +1,10 @@
-/* Host unit tests for kernel/modules/h700-panel-refresh/h700_panel_refresh_math.h across
+/* Host unit tests for drivers/kernel-modules/h700-panel-refresh/h700_panel_refresh_math.h across
  * all 11 supported Anbernic H700 models. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../kernel/modules/h700-panel-refresh/h700_panel_refresh_math.h"
+#include "../drivers/kernel-modules/h700-panel-refresh/h700_panel_refresh_math.h"
 
 struct model_spec {
 	const char *name;

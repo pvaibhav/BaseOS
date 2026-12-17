@@ -14,7 +14,7 @@ printf '%s\n' "$@" > "$BASEOS_AUDIO_TEST_ARGS"
 exit "${BASEOS_AUDIO_TEST_FAIL:-0}"
 EOF
 chmod +x "$TMP/insmod"
-loader="$HERE/userspace/overlay/usr/sbin/h700-speaker-amp-load"
+loader="$HERE/rootfs/overlay/usr/sbin/h700-speaker-amp-load"
 sh "$loader"
 [ ! -e "$TMP/args" ] # No module available: harmless skip.
 touch "$TMP/module.ko"
@@ -43,7 +43,7 @@ sh "$loader" || status=$?
 [ "$status" -eq 7 ]
 # Verify baseos-init attaches the speaker amp synchronously before frontend
 # handoff on every non-USB boot, and skips it in USB storage mode.
-python3 - "$HERE/userspace/src/baseos-init.c" <<'PY'
+python3 - "$HERE/rootfs/src/baseos-init.c" <<'PY'
 from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()

@@ -264,7 +264,7 @@ class UsbAudioModuleTests(unittest.TestCase):
         self.assertFalse(usb.current('test', self.output))
 
     def test_init_loads_modules_in_background_in_dependency_order(self):
-        init_src = (ROOT / 'userspace/src/baseos-init.c').read_text()
+        init_src = (ROOT / 'rootfs/src/baseos-init.c').read_text()
         block = re.search(r'if \(is_regular_file\("/lib/modules/snd-usb-audio\.ko"\)\)(.*?)\n    \}', init_src, re.S)
         self.assertIsNotNone(block)
         self.assertIn('fork()', block.group(1))

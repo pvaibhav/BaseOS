@@ -21,7 +21,7 @@ also keeps the flashable image small, because p7 is small in the image. BusyBox
 already ships `mkfs.vfat`, `partprobe` and `blockdev`, so no extra tools are
 needed.
 
-## 2. `gptgrow`: GPT growth and kernel live-resize (`userspace/src/gptgrow.c`)
+## 2. `gptgrow`: GPT growth and kernel live-resize (`rootfs/src/gptgrow.c`)
 
 `gptgrow /dev/mmcblk0` is a static C tool with no dependencies. It:
 
@@ -44,7 +44,7 @@ the tool still rewrites the GPT. That is the offline test path.
 growth and repeat runs on synthetic images.
 See [hardware coverage](06-status-and-lessons.md) for device checks.
 
-## 3. `expand-storage`: the first-boot orchestrator (`userspace/overlay/usr/sbin/expand-storage`)
+## 3. `expand-storage`: the first-boot orchestrator (`rootfs/overlay/usr/sbin/expand-storage`)
 
 `baseos-init` runs it after mounting `/data` and completing native boot
 acceptance, before mounting the frontend card. It:

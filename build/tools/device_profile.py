@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_PROFILES = ROOT / "devices/devices.json"
+DEFAULT_PROFILES = ROOT / "devices.json"
 REQUIRED_FIELDS = {
     "id",
     "model",

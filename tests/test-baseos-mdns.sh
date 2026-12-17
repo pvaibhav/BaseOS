@@ -12,8 +12,8 @@ fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
-HELPER="$HERE/userspace/overlay/usr/sbin/baseos-mdns"
-DHCP="$HERE/userspace/overlay/usr/share/udhcpc/default.script"
+HELPER="$HERE/rootfs/overlay/usr/sbin/baseos-mdns"
+DHCP="$HERE/rootfs/overlay/usr/share/udhcpc/default.script"
 export MDNS_TEST_DIR="$TMP"
 export BASEOS_MDNS_CONFIG="$TMP/baseos.conf"
 export BASEOS_MDNS_LOCK_FILE="$TMP/mdns.lock"

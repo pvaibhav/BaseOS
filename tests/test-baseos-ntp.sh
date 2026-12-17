@@ -25,7 +25,7 @@ run_helper() {
 	BASEOS_NTP_RETRY_SECONDS=1 \
 	BASEOS_NTP_SKIP_NETWORK_CHECK=1 \
 	BASEOS_NTP_TEST_DAEMON_LOG="$TMP/daemon.log" \
-		sh "$HERE/userspace/overlay/usr/sbin/baseos-ntp" "$@"
+		sh "$HERE/rootfs/overlay/usr/sbin/baseos-ntp" "$@"
 }
 
 run_helper run &
@@ -60,7 +60,7 @@ run_helper run
 [ ! -s "$TMP/daemon.log" ]
 
 BASEOS_NTP_SYNC_FILE="$TMP/ntp-synchronized" \
-	sh "$HERE/userspace/overlay/usr/sbin/baseos-ntp-notify"
+	sh "$HERE/rootfs/overlay/usr/sbin/baseos-ntp-notify"
 sync_value="$(cat "$TMP/ntp-synchronized")"
 case "$sync_value" in
 	""|*[!0-9]*) echo "invalid synchronization timestamp: $sync_value" >&2; exit 1 ;;

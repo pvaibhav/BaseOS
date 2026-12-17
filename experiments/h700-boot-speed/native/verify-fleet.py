@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-BOOT = ROOT / "boot/h700"
+BOOT = ROOT / "bootloader"
 BOOT_NATIVE = BOOT / "native"
 BOOT_SPL = BOOT / "spl"
 CONTRACT = BOOT / "contracts/compatibility.json"
@@ -31,7 +31,7 @@ FIRMWARE_INPUTS = [
     BOOT_SPL / name for name in
     ("native-handoff.h", "native-logo.h", "native-display.h", "native-panel.h", "native-boot.c", "native-cache.c",
      "native-cache-off.S", "dram-select.c")
-] + [ROOT / "devices/devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
+] + [ROOT / "devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
      BOOT / "lib/lz4_frame.py", BOOT / "lib/toolchain.py"]
 
 

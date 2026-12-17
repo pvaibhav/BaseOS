@@ -20,7 +20,7 @@ def verify_harvest(archive: Path, manifest: Path, profile: dict) -> None:
         raise ValueError(
             "prepared harvest is missing required paths from the current manifest: "
             + ", ".join(missing)
-            + f". Run ./scripts/prepare/prepare-stock.sh {profile['id']} IMAGE to refresh it; "
+            + f". Run ./build/prepare/prepare-stock.sh {profile['id']} IMAGE to refresh it; "
             "the published prepared bundle may also need refreshing."
         )
 

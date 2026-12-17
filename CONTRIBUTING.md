@@ -41,8 +41,8 @@ The individual build targets (`make tools`, `make rootfs`, `make test-image`,
 build images that start through the stock bootloader.
 
 `make build` (and `make native TARGET=<target>`) also compiles the fast native
-boot loader, capsule, and U-Boot v2026.10 SPL (`boot/h700/`). This runs inside
-a pinned container built automatically from `boot/h700/Dockerfile`, and
+boot loader, capsule, and U-Boot v2026.10 SPL (`bootloader/`). This runs inside
+a pinned container built automatically from `bootloader/Dockerfile`, and
 `build/scripts/build-native-boot.sh` downloads and verifies the pinned U-Boot
 v2026.10 archive into `work/h700-loader/mainline/` on first use. No manual
 `clang`, `ld.lld`, `liblz4`, Python venv, or persistent container setup is
@@ -50,20 +50,18 @@ needed on the Mac.
 
 To run the native boot compilation directly on a host machine with `clang`,
 `ld.lld`, `liblz4`, `aarch64-linux-gnu-gcc`, and `capstone` installed instead
-of `boot/h700/Dockerfile`, set `BASEOS_NATIVE_HOST=1` (an existing
+of `bootloader/Dockerfile`, set `BASEOS_NATIVE_HOST=1` (an existing
 `work/<target>/bootlogo.bmp` is reused; generating a missing bootlogo still
 uses Docker via `build/tools/make-bootlogo.sh`).
 
 ## Repository layout
 
 - `Makefile`: top-level build, prepare, flash, and test commands (`make help`).
-- `boot/h700/`: fast native bootloader, capsule, U-Boot SPL integration, and contracts.
-- `kernel/modules/`: GPL-2.0 out-of-tree H700 kernel modules (`h700-*`).
-- `userspace/`: MIT device C tools (`src/`), rootfs overlay (`overlay/`), and device assets (`assets/`).
-- `graphics/vulkan/`: Mesa PanVK and Khronos Vulkan-Loader build.
-- `devices/devices.json`: supported H700 device profiles.
-- `build/`: host build scripts (`scripts/`), Python/shell helpers (`tools/`), and manifests (`manifest/`).
-- `scripts/`: vendor preparation (`prepare/`) and flashing/on-device validation (`device/`).
+- `devices.json`: hardware profile catalog for all 11 supported H700 handhelds.
+- `bootloader/`: fast native bootloader (`native/`), U-Boot SPL integration (`spl/`), contracts (`contracts/`), shared helpers (`lib/`), and pinned build container (`Dockerfile`).
+- `drivers/`: GPL-2.0 out-of-tree H700 kernel modules (`kernel-modules/h700-*`) and Mesa PanVK / Vulkan-Loader (`vulkan/`).
+- `rootfs/`: MIT device C binaries (`src/`), rootfs overlay (`overlay/`), and device assets (`assets/`).
+- `build/`: host build scripts (`scripts/`), vendor preparation (`prepare/`), flashing and on-device validation (`deploy/`), shared Python/shell helpers (`tools/`), and manifests (`manifest/`).
 - `tests/`: tiered test runner (`run.sh`), host/Docker suites, `integration/`, and `emulation/`.
 - `docs/`, `licenses/`, `experiments/`: current documentation, third-party licenses, and non-production research.
 
@@ -93,7 +91,7 @@ make flash TARGET=rg40xxv DISK=diskN
 `make build` builds the root filesystem, runs a QEMU smoke test of it, builds
 the fast native boot loader, assembles the card image and update file, and
 packages them. It rebuilds the shared tools when a required binary is missing,
-or when `build/scripts/build-tools.sh` or a C or header file in `userspace/src/`
+or when `build/scripts/build-tools.sh` or a C or header file in `rootfs/src/`
 changes.
 
 Each step also runs on its own:
@@ -132,7 +130,7 @@ The version number comes from the `VERSION` file at the top of the repository.
 | Anbernic RG CubeXX | `rgcubexx` |
 | Anbernic RG SP | `rgsp` |
 
-Each target's settings are in `devices/devices.json`. `panel_rotation_ccw` is how far
+Each target's settings are in `devices.json`. `panel_rotation_ccw` is how far
 the boot logo is turned so that it shows upright on a panel mounted sideways.
 It is `90` on the RG28XX, whose 480×640 panel is held in landscape, and `0` on
 every other model. The vendor's own boot logo decides the value, so read
@@ -244,7 +242,7 @@ Adding a model and taking a new vendor firmware are the only tasks that need a
 vendor `.img`, and only the person doing them needs it, once.
 
 ```sh
-# First add the model to devices/devices.json: id, model, stockmod_prefix,
+# First add the model to devices.json: id, model, stockmod_prefix,
 # model_string, bootlogo_width, bootlogo_height, panel_rotation_ccw.
 make prepare TARGET=rgsp IMAGE=/path/to/RGSP-....img
 make verify TARGET=rgsp
@@ -315,7 +313,7 @@ symbol versions recovered from the vendor kernel. It keeps its own cache, apart
 from `work/tools`, and rebuilds when the module sources, build inputs or
 reviewed profile change.
 
-`kernel/modules/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
+`drivers/kernel-modules/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
 symbol offsets for each target. Before updating it for a new firmware, check the
 codec, GPIO and ASoC layouts. A matching release string or exported-symbol CRC
 is not enough on its own. See

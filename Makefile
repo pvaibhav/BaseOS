@@ -26,7 +26,7 @@ help: ## Show available targets
 	@printf "  FIRMWARE_DIR=/path/dir  Firmware directory for stockmod\n"
 
 fetch: ## Download and verify prepared vendor inputs (TARGETS=...)
-	./scripts/prepare/fetch-prepared.sh $(BUILD_TARGETS)
+	./build/prepare/fetch-prepared.sh $(BUILD_TARGETS)
 
 build: ## Build release .img.zip and .bosupd artifacts (TARGETS=...)
 	./build/scripts/build-all.sh $(BUILD_TARGETS)
@@ -61,20 +61,20 @@ stockmod: ## Prepare and build from local firmware directory (FIRMWARE_DIR=...)
 
 prepare: ## Prepare one target from a vendor .img (TARGET=... IMAGE=...)
 	@test -n "$(IMAGE)" || { echo "usage: make prepare TARGET=rg40xxv IMAGE=/path/to/vendor.img"; exit 2; }
-	./scripts/prepare/prepare-stock.sh "$(TARGET)" "$(IMAGE)"
+	./build/prepare/prepare-stock.sh "$(TARGET)" "$(IMAGE)"
 
 verify: ## Gate prepared inputs for TARGET against vendor assumptions
-	./scripts/prepare/verify-target.sh "$(TARGET)"
+	./build/prepare/verify-target.sh "$(TARGET)"
 
 cache-pack: ## Pack prepared inputs for all models into a release bundle
-	./scripts/prepare/cache-pack.sh $(STAMP)
+	./build/prepare/cache-pack.sh $(STAMP)
 
 flash: ## Flash built image for TARGET to SD card (DISK=diskN)
-	./scripts/device/flash-card.sh "$(TARGET)" $(DISK)
+	./build/deploy/flash-card.sh "$(TARGET)" $(DISK)
 
 validate: ## Validate a booted device over SSH or adb (TARGET=... DEVICE=...)
 	@test -n "$(DEVICE)" || { echo "usage: make validate TARGET=rg40xxv DEVICE=<ip|adb:serial> [PASS=root]"; exit 2; }
-	./scripts/device/validate-on-device.sh "$(TARGET)" "$(DEVICE)" "$(PASS)"
+	./build/deploy/validate-on-device.sh "$(TARGET)" "$(DEVICE)" "$(PASS)"
 
 test: test-host ## Run fast host-only tests (no Docker or prepared inputs)
 

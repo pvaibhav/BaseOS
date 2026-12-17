@@ -9,8 +9,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/userspace/overlay/usr/sbin/frontend-session":/usr/sbin/frontend-session:ro \
-  -v "$HERE/userspace/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/frontend-session":/usr/sbin/frontend-session:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -eu <<'TEST'
 mkdir -p /usr/local/bin /usr/sbin /mnt/sdcard /data
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

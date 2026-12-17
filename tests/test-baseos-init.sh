@@ -7,36 +7,36 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # 1. inittab routes sysinit and frontend respawn through baseos-init.
-grep -qx '::sysinit:/usr/sbin/baseos-init sysinit' "$HERE/userspace/overlay/etc/inittab" \
+grep -qx '::sysinit:/usr/sbin/baseos-init sysinit' "$HERE/rootfs/overlay/etc/inittab" \
 	|| fail "inittab does not invoke baseos-init sysinit"
-grep -qx '::respawn:/usr/sbin/baseos-init frontend' "$HERE/userspace/overlay/etc/inittab" \
+grep -qx '::respawn:/usr/sbin/baseos-init frontend' "$HERE/rootfs/overlay/etc/inittab" \
 	|| fail "inittab does not invoke baseos-init frontend"
 
 # 2. baseos-wifi-init is executable, valid POSIX sh, and loads BT before WiFi.
-[ -x "$HERE/userspace/overlay/usr/sbin/baseos-wifi-init" ] \
-	|| fail "userspace/overlay/usr/sbin/baseos-wifi-init is not executable"
-sh -n "$HERE/userspace/overlay/usr/sbin/baseos-wifi-init" \
-	|| fail "userspace/overlay/usr/sbin/baseos-wifi-init failed syntax check"
-bt_line="$(grep -n 'rtl_btlpm.ko' "$HERE/userspace/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
-wifi_line="$(grep -n '8821cs.ko' "$HERE/userspace/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
+[ -x "$HERE/rootfs/overlay/usr/sbin/baseos-wifi-init" ] \
+	|| fail "rootfs/overlay/usr/sbin/baseos-wifi-init is not executable"
+sh -n "$HERE/rootfs/overlay/usr/sbin/baseos-wifi-init" \
+	|| fail "rootfs/overlay/usr/sbin/baseos-wifi-init failed syntax check"
+bt_line="$(grep -n 'rtl_btlpm.ko' "$HERE/rootfs/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
+wifi_line="$(grep -n '8821cs.ko' "$HERE/rootfs/overlay/usr/sbin/baseos-wifi-init" | head -1 | cut -d: -f1)"
 [ -n "$bt_line" ] && [ -n "$wifi_line" ] && [ "$bt_line" -lt "$wifi_line" ] \
 	|| fail "baseos-wifi-init does not load rtl_btlpm.ko ahead of 8821cs.ko"
 
-# 3. Critical safety invariants in userspace/src/baseos-init.c (+ init/*.h):
+# 3. Critical safety invariants in rootfs/src/baseos-init.c (+ init/*.h):
 #    - UTC hwclock (-u -s)
 #    - /dev/input non-zero mtime via utimensat
 #    - read-only /usr/lib squashfs mount with MS_RDONLY | MS_NODEV | MS_NOSUID
 #    - native-health --accept joined before baseos-update and background services
 #    - non-normal frontend flows delegated to /usr/sbin/frontend-session
-INIT_C="$HERE/userspace/src/baseos-init.c"
+INIT_C="$HERE/rootfs/src/baseos-init.c"
 grep -q '"/sbin/hwclock", "-u", "-s"' "$INIT_C" \
 	|| fail "baseos-init.c missing UTC hwclock -u -s"
 grep -q 'utimensat(AT_FDCWD, "/dev/input"' "$INIT_C" \
 	|| fail "baseos-init.c missing /dev/input mtime fix"
 grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID' \
-	"$HERE/userspace/src/init/mount.h" \
+	"$HERE/rootfs/src/init/mount.h" \
 	|| fail "init/mount.h missing read-only squashfs mount for /usr/lib"
-grep -q '"/usr/sbin/frontend-session"' "$HERE/userspace/src/init/frontend.h" \
+grep -q '"/usr/sbin/frontend-session"' "$HERE/rootfs/src/init/frontend.h" \
 	|| fail "init/frontend.h missing fallback to /usr/sbin/frontend-session"
 
 join_line="$(grep -n 'accept_native_boot_finish(health_pid, health_rd);' "$INIT_C" | head -1 | cut -d: -f1)"

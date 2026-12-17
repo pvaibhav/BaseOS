@@ -8,7 +8,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   apk add -q build-base linux-headers python3 busybox-static
   gcc -static -O2 -Wall -Wextra -Werror -o /tmp/axp-test /repo/tests/axp-off-test.c
   gcc -static -O2 -D_GNU_SOURCE -Wall -Wextra -Werror -o /tmp/input-test /repo/tests/charger-wait-test.c
-  gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
+  gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
   mkdir -p /tmp/axp-fixture/bus/i2c/drivers/axp20x-i2c/5-0034
   echo axp2202 > /tmp/axp-fixture/bus/i2c/drivers/axp20x-i2c/5-0034/name
   /tmp/axp-test > /tmp/axp-test.log 2>&1 || { cat /tmp/axp-test.log; exit 1; }

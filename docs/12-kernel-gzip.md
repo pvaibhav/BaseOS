@@ -174,8 +174,8 @@ modification time to 1 right after mounting `/dev`. See the
   called automatically by `build/scripts/build-all.sh`) prepares the matched
   gzip boot files, runs `build/tools/make-bootlogo.sh <target>` so the native
   loader's embedded LZ4 default logo matches the `bootlogo.bmp` written to `p2`,
-  and runs `boot/h700/native/build-release.py` inside the pinned
-  `boot/h700/Dockerfile` container. `build-release.py` compiles the fast native
+  and runs `bootloader/native/build-release.py` inside the pinned
+  `bootloader/Dockerfile` container. `build-release.py` compiles the fast native
   loader (`capsule.bin`, `firmware.bin`, `image.bin`, `recovery-toc.bin`,
   `generation.bin`, and `manifest`) for each model from its prepared inputs,
   with no device access required.

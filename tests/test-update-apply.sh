@@ -13,8 +13,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro \
-  -v "$HERE/userspace/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
-  -v "$HERE/userspace/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -euc '
   apk add -q python3 e2fsprogs-extra
   python3 /repo/tests/test-mkupdate.py

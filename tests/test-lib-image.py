@@ -37,13 +37,13 @@ print("configuration reader finds missing options")
 # the build uses the compressor the kernel check asks for.
 build = (ROOT / "build/scripts/build-image.sh").read_text()
 startup = "\n".join(
-    p.read_text() for p in (ROOT / "userspace/src/baseos-init.c", ROOT / "userspace/src/init/mount.h")
+    p.read_text() for p in (ROOT / "rootfs/src/baseos-init.c", ROOT / "rootfs/src/init/mount.h")
 )
 assert f"LIB_IMAGE={lib_image.IMAGE}\n" in build and "-comp lz4 -Xhc" in build
 assert 'python3 "$HERE/build/tools/lib_image.py" check "$TARGET"' in build
 assert f'#define USR_LIB_IMAGE "{lib_image.IMAGE}"\n' in startup
 assert 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' in startup
-assert "/usr/lib squashfs ro" in (ROOT / "scripts/device/validate-on-device.sh").read_text()
+assert "/usr/lib squashfs ro" in (ROOT / "build/deploy/validate-on-device.sh").read_text()
 print("build, startup and device check agree on the image")
 
 catalog = json.loads((ROOT / "build/manifest/kernel-gzip.json").read_text())

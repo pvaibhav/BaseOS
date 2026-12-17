@@ -38,7 +38,7 @@ import zlib
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-BOOT_H700 = ROOT / "boot/h700"
+BOOT_H700 = ROOT / "bootloader"
 BOOT_NATIVE = BOOT_H700 / "native"
 sys.path.insert(0, str(BOOT_H700 / "lib"))
 import fdt

@@ -24,8 +24,8 @@ from unicorn import arm_const as a
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-BOOT_NATIVE = ROOT / "boot/h700/native"
-sys.path.insert(0, str(ROOT / "boot/h700/lib"))
+BOOT_NATIVE = ROOT / "bootloader/native"
+sys.path.insert(0, str(ROOT / "bootloader/lib"))
 sys.dont_write_bytecode = True
 import fdt
 

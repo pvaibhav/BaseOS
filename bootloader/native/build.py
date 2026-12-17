@@ -15,7 +15,7 @@ import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[1]
 SPL = HERE.parent / "spl"
 sys.path.insert(0, str(HERE.parent / "lib"))
 sys.path.insert(0, str(ROOT / "build/tools"))
@@ -298,7 +298,7 @@ char *strrchr(const char *, int);
                HERE / "display-handoff.json",
                HERE / "panel-init.json", HERE / "panel-spi9.h", SPL / "native-display.h",
                HERE / "vendor-handoff.json", HERE / "derive-handoff.py",
-               ROOT / "devices/devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
+               ROOT / "devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
                HERE.parent / "lib/lz4_frame.py", HERE.parent / "lib/toolchain.py",
                HERE / "kernel-trace64.S", HERE / "check-entry64.c",
                HERE / "kernel-fault64.S",
@@ -307,7 +307,7 @@ char *strrchr(const char *, int);
     if persistent or raw_capsule:
         inputs += [SPL / name for name in ("early-mmc.c", "build-early-mmc.py",
                                           "persistent-attempt.h", "stock-resume64.S", "dram-retry64.S")]
-        inputs.append(ROOT / "userspace/src/native-attempt.h")
+        inputs.append(ROOT / "rootfs/src/native-attempt.h")
         inputs.append(HERE.parent / "contracts/fdt-contract.py")
     if raw_capsule:
         # Derived payload FNV/cookie headers and final binaries are excluded to avoid a generation cycle.

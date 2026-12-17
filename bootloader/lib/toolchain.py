@@ -1,4 +1,4 @@
-"""Shared toolchain lookup and module loader helpers for boot/h700 builders."""
+"""Shared toolchain lookup and module loader helpers for bootloader builders."""
 from __future__ import annotations
 
 import importlib.util
@@ -10,7 +10,7 @@ from pathlib import Path
 def find_clang() -> str:
     clang = os.environ.get("CLANG") or shutil.which("clang")
     if not clang:
-        raise FileNotFoundError("clang not found; set CLANG or run inside boot/h700 container")
+        raise FileNotFoundError("clang not found; set CLANG or run inside bootloader container")
     return clang
 
 
@@ -21,7 +21,7 @@ def find_lld() -> Path:
     candidates = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))
     if candidates:
         return candidates[-1]
-    raise FileNotFoundError("ld.lld not found; install lld, set LLD, or run inside boot/h700 container")
+    raise FileNotFoundError("ld.lld not found; install lld, set LLD, or run inside bootloader container")
 
 
 def linker_env(lld: Path) -> dict[str, str]:

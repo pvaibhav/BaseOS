@@ -9,16 +9,16 @@ tooling, and documentation in this repository are licensed under the
 Two parts of this repository are licensed under the GNU General Public License
 instead of MIT:
 
-- **Out-of-tree Linux kernel modules** (`kernel/modules/h700-speaker-amp/`,
-  `kernel/modules/h700-late-usb/`, `kernel/modules/h700-rumble-pwm/`,
-  `kernel/modules/h700-panel-refresh/`):
+- **Out-of-tree Linux kernel modules** (`drivers/kernel-modules/h700-speaker-amp/`,
+  `drivers/kernel-modules/h700-late-usb/`, `drivers/kernel-modules/h700-rumble-pwm/`,
+  `drivers/kernel-modules/h700-panel-refresh/`):
   licensed under **GPL-2.0-only** (`SPDX-License-Identifier: GPL-2.0`), see
   `licenses/gpl-2.0/COPYING`.
-- **U-Boot SPL integration** (`boot/h700/spl/`):
+- **U-Boot SPL integration** (`bootloader/spl/`):
   integrates with upstream U-Boot v2026.10 and is licensed under
   **GPL-2.0-or-later**, see `licenses/gpl-2.0/COPYING`.
-- **Boot splash font** (`userspace/assets/boot.ttf`, Lexend): licensed under the
-  **SIL Open Font License 1.1**, see `userspace/assets/OFL.txt`.
+- **Boot splash font** (`rootfs/assets/boot.ttf`, Lexend): licensed under the
+  **SIL Open Font License 1.1**, see `rootfs/assets/OFL.txt`.
 
 Downstream frontends that target BaseOS's `System/frontend` or
 `System/launch_frontend.sh` contract are free to link to BaseOS releases or
@@ -43,7 +43,7 @@ third-party software compiled by the build scripts under `/usr/share/licenses/`.
 | ewdb (`ewdbd`) | `d093294b176a` | Apache-2.0 | https://github.com/BrandonKowalski/ewdb | `/usr/share/licenses/ewdb/LICENSE`, `/usr/share/licenses/ewdb/NOTICE` |
 | Avahi (`avahi-daemon`) | 0.8 | LGPL-2.1-or-later | https://github.com/lathiat/avahi/releases/download/v0.8/avahi-0.8.tar.gz | `/usr/share/licenses/avahi/LICENSE` |
 | libdaemon (static, in `avahi-daemon`) | 0.14 | LGPL-2.1-or-later | https://0pointer.de/lennart/projects/libdaemon/libdaemon-0.14.tar.gz | `/usr/share/licenses/libdaemon/LICENSE` |
-| Mesa PanVK | `OursCodeur/mali-panvk` @ `436f09104872` + `graphics/vulkan/patches/` | MIT (plus bundled component notices) | https://github.com/OursCodeur/mali-panvk | `/usr/share/licenses/mesa-panvk/` |
+| Mesa PanVK | `OursCodeur/mali-panvk` @ `436f09104872` + `drivers/vulkan/patches/` | MIT (plus bundled component notices) | https://github.com/OursCodeur/mali-panvk | `/usr/share/licenses/mesa-panvk/` |
 | Khronos Vulkan-Loader | v1.4.358 | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader | `/usr/share/licenses/vulkan-loader/LICENSE.txt` |
 | Linux USB audio modules (`snd-hwdep`, `snd-usbmidi-lib`, `snd-usb-audio`) | 4.9.170 | GPL-2.0-only | https://cdn.kernel.org/pub/linux/kernel/v4.x/linux-4.9.170.tar.xz | `/usr/share/licenses/gpl-2.0/COPYING` |
 | U-Boot SPL (fast native loader) | v2026.10 | GPL-2.0-or-later | https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz | `/usr/share/licenses/gpl-2.0/COPYING` |
@@ -54,7 +54,7 @@ third-party software compiled by the build scripts under `/usr/share/licenses/`.
 | bzip2 (static, in `fbsplash`) | Alpine 3.20 `bzip2-static` | bzip2-1.0.6 | https://sourceware.org/bzip2/ | `/usr/share/licenses/bzip2/LICENSE` |
 | Brotli (static, in `fbsplash`) | Alpine 3.20 `brotli-static` | MIT | https://github.com/google/brotli | `/usr/share/licenses/brotli/LICENSE` |
 | Expat (static, in `avahi-daemon`) | Alpine 3.20 `expat-static` | MIT | https://libexpat.github.io/ | `/usr/share/licenses/expat/COPYING` |
-| Lexend font (`boot.ttf`) | bundled in `userspace/assets/` | OFL-1.1 | https://github.com/googlefonts/lexend | `/usr/share/licenses/lexend/OFL.txt` |
+| Lexend font (`boot.ttf`) | bundled in `rootfs/assets/` | OFL-1.1 | https://github.com/googlefonts/lexend | `/usr/share/licenses/lexend/OFL.txt` |
 
 ## Corresponding source code (GPL / LGPL)
 
@@ -62,7 +62,7 @@ Exact upstream archive URLs, commit hashes, SHA-256 checksums, patches, and
 build scripts for every component BaseOS compiles are pinned in this repository
 (`build/scripts/build-tools.sh`, `build/scripts/build-h700-modules.sh`,
 `build/scripts/build-usb-audio-modules.sh`, `build/scripts/build-vulkan.sh`,
-`graphics/vulkan/SOURCES`, `graphics/vulkan/patches/`, and `boot/h700/`).
+`drivers/vulkan/SOURCES`, `drivers/vulkan/patches/`, and `bootloader/`).
 
 For any GPL or LGPL component compiled by BaseOS (including BusyBox, GNU Bash,
 e2fsck, Avahi, libdaemon, the out-of-tree `h700_*` kernel modules, the

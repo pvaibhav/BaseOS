@@ -37,7 +37,7 @@ static void no_sync(void);
 #define sleep no_sleep
 #define nanosleep no_nanosleep
 #define sync no_sync
-#include "../userspace/src/axp-off.c"
+#include "../rootfs/src/axp-off.c"
 #undef main
 #undef ioctl
 #undef open

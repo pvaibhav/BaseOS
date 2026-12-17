@@ -6,7 +6,7 @@ Custom `bootlogo.bmp` artwork needs no runtime detection or setting.
 
 ## 1. Framebuffer renderer
 
-`userspace/src/fbsplash.c` builds a static renderer with this interface:
+`rootfs/src/fbsplash.c` builds a static renderer with this interface:
 
 ```text
 fbsplash <progress 0-100>               full-screen static logo
@@ -45,7 +45,7 @@ sectors on `p2`), and `build/scripts/build-image.sh` writes the same byte-identi
 
 ### 2.1 Panel rotation
 
-`panel_rotation_ccw` in [devices.json](../devices/devices.json) sets the render
+`panel_rotation_ccw` in [devices.json](../devices.json) sets the render
 rotation: `90` for RG28XX and `0` for unrotated targets. The renderer supports
 `0`, `90`, `180` and `270` degrees.
 

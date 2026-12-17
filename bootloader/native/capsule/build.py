@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[3]
+ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[1] / "lib"))
 from toolchain import find_clang, find_lld, linker_env  # noqa: E402
 SOURCES = ("contract.json", "build.py", "entry.S", "capsule.c", "payloads.S", "include/string.h")
@@ -52,7 +52,7 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
         assert source.is_relative_to(ROOT)
         assert sha(source.read_bytes()) == digest, f"generation source changed: {relative}"
     capsule_pins = {str((HERE / name).relative_to(ROOT)): sha((HERE / name).read_bytes()) for name in SOURCES}
-    capsule_pins["userspace/src/native-attempt.h"] = sha((ROOT / "userspace/src/native-attempt.h").read_bytes())
+    capsule_pins["rootfs/src/native-attempt.h"] = sha((ROOT / "rootfs/src/native-attempt.h").read_bytes())
     assert all(native["persistent_source_hashes"].get(name) == digest for name, digest in capsule_pins.items())
     if not diagnostic:
         assert inner_manifest["native_loader"] == native
@@ -78,7 +78,7 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
     flags = ["--target=armv7a-none-eabi", "-march=armv8-a", "-mcpu=cortex-a53", "-marm", "-mfloat-abi=soft",
              "-Oz", "-ffunction-sections", "-fdata-sections", "-fno-stack-protector", "-fno-unwind-tables",
              "-fno-asynchronous-unwind-tables", "-ffreestanding", "-fno-builtin", "-fstack-usage",
-             "-DRAW_CAPSULE_ARM_PROTOCOL=1", "-I" + str(HERE / "include"), "-I" + str(ROOT / "userspace/src"),
+             "-DRAW_CAPSULE_ARM_PROTOCOL=1", "-I" + str(HERE / "include"), "-I" + str(ROOT / "rootfs/src"),
              "-include", str(output / "config-values.h")]
     linker = """ENTRY(entry)
 SECTIONS {

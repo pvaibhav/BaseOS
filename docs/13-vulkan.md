@@ -26,7 +26,7 @@ starve update or Bluetooth/SSH state.
 PanVK on kbase comes from
 [OursCodeur/mali-panvk](https://github.com/OursCodeur/mali-panvk) (branch
 `rg35xx-g31`, a fork of JimVulkan/mali-panvk), pinned by commit SHA in
-`graphics/vulkan/SOURCES`. `graphics/vulkan/patches/0001-panvk-vk-khr-display-on-fbdev.patch`
+`drivers/vulkan/SOURCES`. `drivers/vulkan/patches/0001-panvk-vk-khr-display-on-fbdev.patch`
 adds the fbdev display backend:
 
 - `VK_KHR_display` on `/dev/fb0` (`wsi_common_fbdev.c`, meson option
@@ -47,12 +47,12 @@ adds the fbdev display backend:
 ## Build
 
 `build/scripts/build-vulkan.sh` builds into `work/vulkan` once for every target and reuses
-the output until `build/scripts/build-vulkan.sh` or a file under `graphics/vulkan/` changes. It runs
-in a pinned `linux/arm64` container (`graphics/vulkan/Dockerfile`): Ubuntu 24.04 with
+the output until `build/scripts/build-vulkan.sh` or a file under `drivers/vulkan/` changes. It runs
+in a pinned `linux/arm64` container (`drivers/vulkan/Dockerfile`): Ubuntu 24.04 with
 LLVM 18 for the host shader precompilers, paired with a Debian 11 arm64 sysroot
 (glibc 2.31, older than the userland's 2.35). Static `libstdc++` from GCC 13
-references two newer glibc symbols that `graphics/vulkan/compat.c` supplies with hidden
-visibility inside the driver. `graphics/vulkan/build.sh` verifies that neither output
+references two newer glibc symbols that `drivers/vulkan/compat.c` supplies with hidden
+visibility inside the driver. `drivers/vulkan/build.sh` verifies that neither output
 library requires anything newer than `GLIBC_2.31`.
 
 ## Measured on hardware

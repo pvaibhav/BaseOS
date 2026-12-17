@@ -12,7 +12,7 @@ import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[1]
 PARENT = ROOT / "work/h700-loader/mainline"
 PIN = "f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739"
 
@@ -185,7 +185,7 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
         cookie = fnv(bytes.fromhex(native_manifest["generation"]))
         assert cookie
         arch = source / "arch/arm/mach-sunxi"
-        shutil.copyfile(ROOT / "userspace/src/native-attempt.h", arch / "persistent-attempt.h")
+        shutil.copyfile(ROOT / "rootfs/src/native-attempt.h", arch / "persistent-attempt.h")
         (arch / "raw-capsule-generated.h").write_text(
             f"#define BASEOS_ATTEMPT_COOKIE 0x{cookie:08x}u\n" +
             "static const unsigned char baseos_raw_board[8] = {" + ",".join(str(b) for b in backup[0xf0:0xf8]) + "};\n")
@@ -198,7 +198,7 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
         struct.pack_into("<I", journal, 508, fnv(journal[:508]))
         (output / "persistent-journal.bin").write_bytes(journal)
         arch = source / "arch/arm/mach-sunxi"
-        shutil.copyfile(ROOT / "userspace/src/native-attempt.h", arch / "persistent-attempt.h")
+        shutil.copyfile(ROOT / "rootfs/src/native-attempt.h", arch / "persistent-attempt.h")
         shutil.copyfile(HERE / "stock-resume64.S", arch / "stock-resume64.S")
         (arch / "persistent-generated.h").write_text(
             f"#define BASEOS_ATTEMPT_COOKIE 0x{cookie:08x}u\n"

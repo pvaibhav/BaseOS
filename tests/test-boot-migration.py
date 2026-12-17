@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "userspace/overlay/usr/sbin/baseos-boot-migrate"
+SCRIPT = REPO / "rootfs/overlay/usr/sbin/baseos-boot-migrate"
 
 # boot0 uses the real layout. The package sits at a sector that is not page
 # aligned and every size is a whole number of sectors but not of pages, so the

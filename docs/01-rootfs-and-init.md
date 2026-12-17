@@ -23,7 +23,7 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 - ARMHF compatibility libraries and loader, including stock fbdev Mali and
   SDL2 under `/usr/lib32`. The rootfs needs these whether or not the target has
   radios.
-- `userspace/overlay/`, copied last, plus generated device identity and runtime symlinks.
+- `rootfs/overlay/`, copied last, plus generated device identity and runtime symlinks.
 
 Preparation dereferences harvest paths inside the extracted vendor root and
 normalizes the archive. List sonames in the allowlist. If you change the
@@ -234,7 +234,7 @@ generated files in `/run`. See
 
 `/etc/baseos-release` includes the exact target, frontend family, model string,
 panel rotation, version and build. The `dmenu.bin` model-string stub supports
-frontends that detect hardware through the vendor path. `devices/devices.json` holds
+frontends that detect hardware through the vendor path. `devices.json` holds
 the device profiles.
 
 ## 6. Frontend PortMaster OS contract

@@ -56,10 +56,10 @@ for target in $TARGETS; do
   if [ "$SKIP_VERIFY" = 1 ]; then
     python3 "$HERE/build/tools/source_manifest.py" verify "$work/source.json" "$target"
   else
-    "$HERE/scripts/prepare/verify-target.sh" "$target"
+    "$HERE/build/prepare/verify-target.sh" "$target"
   fi
   python3 "$HERE/build/tools/verify_harvest.py" "$work/stock-harvest.tar" \
-    "$HERE/build/manifest/harvest.list" "$HERE/devices/devices.json" "$target"
+    "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target"
 done
 
 mkdir -p "$PREPARED" "$OUT_DIR"

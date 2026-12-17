@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'kernel/modules/h700-rumble-pwm/h700_rumble_pwm.c').read_text()
+source = (ROOT / 'drivers/kernel-modules/h700-rumble-pwm/h700_rumble_pwm.c').read_text()
 assert 'module_exit' not in source
 
 

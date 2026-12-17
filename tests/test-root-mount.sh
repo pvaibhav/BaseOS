@@ -12,8 +12,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
 apk add -q build-base linux-headers busybox-static
-gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
-! grep -q 'remount,rw' /repo/userspace/src/baseos-init.c /repo/userspace/src/init/*.h \
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
+! grep -q 'remount,rw' /repo/rootfs/src/baseos-init.c /repo/rootfs/src/init/*.h \
 	|| { echo "FAIL: baseos-init remounts root rw" >&2; exit 1; }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }

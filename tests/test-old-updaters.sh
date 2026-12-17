@@ -47,7 +47,7 @@ EOF
   gzip -c slot.img > rootfs.img.gz
   printf "format=baseos-update/1\ntarget=rg40xxv\nversion=1.5.1\nbuild=test\nslot-sectors=%s\nimage-size=%s\nimage-sha256=%s\nnative-generation=%s\n" \
     "$SLOT_SECTORS" "$SLOT_BYTES" "$sha" 89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567 > manifest
-  cp /repo/userspace/overlay/usr/sbin/baseos-update baseos-update
+  cp /repo/rootfs/overlay/usr/sbin/baseos-update baseos-update
   tar -cf /tmp/payload.bosupd manifest rootfs.img.gz baseos-update
   cd /
 

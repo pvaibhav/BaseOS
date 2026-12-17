@@ -74,7 +74,7 @@ for target in $TARGETS; do
   if python3 "$HERE/build/tools/source_manifest.py" verify \
       "$HERE/work/$target/source.json" "$target" >/dev/null 2>&1 \
       && python3 "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
-        "$HERE/build/manifest/harvest.list" "$HERE/devices/devices.json" "$target" >/dev/null 2>&1; then
+        "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target" >/dev/null 2>&1; then
     echo "up to date: $target"
   else
     RESTORE="$RESTORE $target"
@@ -138,7 +138,7 @@ for target in $RESTORE; do
   done
   python3 "$HERE/build/tools/source_manifest.py" verify "$HERE/work/$target/source.json" "$target"
   python3 "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
-    "$HERE/build/manifest/harvest.list" "$HERE/devices/devices.json" "$target"
+    "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target"
 done
 
 echo

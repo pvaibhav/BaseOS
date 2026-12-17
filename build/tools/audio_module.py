@@ -21,10 +21,10 @@ import sys
 import kernel_abi
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'kernel/modules/h700-speaker-amp'
-LATE_USB = ROOT / 'kernel/modules/h700-late-usb'
-RUMBLE_PWM = ROOT / 'kernel/modules/h700-rumble-pwm'
-PANEL_REFRESH = ROOT / 'kernel/modules/h700-panel-refresh'
+SOURCE = ROOT / 'drivers/kernel-modules/h700-speaker-amp'
+LATE_USB = ROOT / 'drivers/kernel-modules/h700-late-usb'
+RUMBLE_PWM = ROOT / 'drivers/kernel-modules/h700-rumble-pwm'
+PANEL_REFRESH = ROOT / 'drivers/kernel-modules/h700-panel-refresh'
 # The first name is the audio module; every name is built, checked and shipped.
 MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm', 'h700_panel_refresh')
 

@@ -141,10 +141,10 @@ while [ "$#" -gt 0 ]; do
 			addr="${3:?usage: $0 device <target> <ip|adb:serial> [password]}"
 			if [ "$#" -ge 4 ]; then
 				pass="$4"
-				run_one "validate-on-device.sh $target $addr" "$HERE/scripts/device/validate-on-device.sh" "$target" "$addr" "$pass"
+				run_one "validate-on-device.sh $target $addr" "$HERE/build/deploy/validate-on-device.sh" "$target" "$addr" "$pass"
 				shift 4
 			else
-				run_one "validate-on-device.sh $target $addr" "$HERE/scripts/device/validate-on-device.sh" "$target" "$addr"
+				run_one "validate-on-device.sh $target $addr" "$HERE/build/deploy/validate-on-device.sh" "$target" "$addr"
 				shift 3
 			fi
 			;;

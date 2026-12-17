@@ -2,7 +2,7 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$HERE/userspace/overlay/usr/sbin/boot-menu-held"
+SCRIPT="$HERE/rootfs/overlay/usr/sbin/boot-menu-held"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 

@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$HERE/userspace/src":/src:ro alpine:3.20 sh -euc '
+  -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /tmp/baseos-udevd /src/baseos-udevd.c
 
