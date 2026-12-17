@@ -24,7 +24,8 @@ from unicorn import arm_const as a
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-sys.path.insert(0, str(HERE.parent))
+BOOT_NATIVE = ROOT / "boot/h700/native"
+sys.path.insert(0, str(ROOT / "boot/h700/lib"))
 sys.dont_write_bytecode = True
 import fdt
 
@@ -494,8 +495,8 @@ def main():
     assert not args.output.exists(), "use a fresh output directory"
     manifest = json.loads((native / "manifest.json").read_text())
     target = manifest["target"]
-    engine = json.loads((HERE / "display-engine.json").read_text())["models"][target]
-    panel_init = json.loads((HERE / "panel-init.json").read_text())
+    engine = json.loads((BOOT_NATIVE / "display-engine.json").read_text())["models"][target]
+    panel_init = json.loads((BOOT_NATIVE / "panel-init.json").read_text())
     names = panel_init["models"][target]
     fallback = names["old"] or names["boe"]
     streams = [panel_init["streams"][names["old"] or fallback], panel_init["streams"][names["boe"] or fallback]]

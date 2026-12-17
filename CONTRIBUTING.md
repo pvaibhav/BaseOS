@@ -34,59 +34,23 @@ natively on Apple Silicon and under emulation on Intel Macs. Preparation, image
 assembly, boot logo generation and the QEMU smoke tests use the Mac's own
 architecture, so they are never emulated.
 
-### Extra setup for full release builds (`make build`)
+### Native boot loader builds (`make build` / `make native`)
 
 The individual build targets (`make tools`, `make rootfs`, `make test-image`,
 `make image`, `make update`, `make stockmod`) need only Docker or OrbStack, and
 build images that start through the stock bootloader.
 
-`make build` also compiles the fast native boot loader for each model (`boot/h700/`).
-That step is not containerized yet, so running `make build` currently needs these
-extra pieces on your Mac:
+`make build` (and `make native TARGET=<target>`) also compiles the fast native
+boot loader, capsule, and U-Boot v2026.10 SPL (`boot/h700/`). This runs inside
+a pinned container built automatically from `boot/h700/Dockerfile`, and
+`build/scripts/build-native-boot.sh` downloads and verifies the pinned U-Boot
+v2026.10 archive into `work/h700-loader/mainline/` on first use. No manual
+`clang`, `ld.lld`, `liblz4`, Python venv, or persistent container setup is
+needed on the Mac.
 
-1. **`clang` and `ld.lld`** to compile and link the small bare-metal ARM loader
-   and boot capsule (the 128 KiB wrapper at sector 16 holding both the fast and
-   stock first-stage loaders). `clang` comes with Xcode Command Line Tools;
-   `ld.lld` is picked up from a `rustup` toolchain
-   (`~/.rustup/toolchains/.../gcc-ld/ld.lld`).
-2. **`liblz4`** (`brew install lz4`) to compress the kernel image for the fast
-   loader.
-3. **Python 3.12 with `capstone` and `unicorn`** (macOS's default Python 3.9 is
-   too old for the loader scripts, and the build pulls in both packages from
-   `tests/emulation/requirements.txt`). Install them in a virtual
-   environment and point `BASEOS_NATIVE_PYTHON` at it before running
-   `make build`:
-
-   ```sh
-   python3.12 -m venv .venv
-   .venv/bin/python -m pip install -r tests/emulation/requirements.txt
-   export BASEOS_NATIVE_PYTHON="$PWD/.venv/bin/python"
-   ```
-
-4. **U-Boot v2026.10 source archive** at
-   `work/h700-loader/mainline/u-boot-v2026.10.tar.gz`
-   (SHA-256 `f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739`):
-
-   ```sh
-   mkdir -p work/h700-loader/mainline
-   curl -fL https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz \
-     -o work/h700-loader/mainline/u-boot-v2026.10.tar.gz
-   ```
-
-5. **A running Docker container named `baseos-h700-mainline`** with the AArch64
-   cross-compiler and build tools for U-Boot's Secondary Program Loader (SPL,
-   the small first-stage loader that initializes memory and loads the next boot
-   stage):
-
-   ```sh
-   docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
-   docker exec baseos-h700-mainline sh -euc '
-     apt-get update -qq
-     apt-get install -y -qq build-essential gcc-aarch64-linux-gnu bison flex bc \
-       python3 python3-dev python3-setuptools swig libssl-dev libgnutls28-dev \
-       uuid-dev device-tree-compiler
-   '
-   ```
+To run the native boot build directly on a host machine with `clang`, `ld.lld`,
+`liblz4`, `aarch64-linux-gnu-gcc`, and `capstone` installed instead of Docker,
+set `BASEOS_NATIVE_HOST=1`.
 
 ## Repository layout
 

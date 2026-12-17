@@ -31,7 +31,8 @@ FIRMWARE_INPUTS = [
     BOOT_SPL / name for name in
     ("native-handoff.h", "native-logo.h", "native-display.h", "native-panel.h", "native-boot.c", "native-cache.c",
      "native-cache-off.S", "dram-select.c")
-] + [ROOT / "devices/devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py"]
+] + [ROOT / "devices/devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
+     BOOT / "lib/lz4_frame.py", BOOT / "lib/toolchain.py"]
 
 
 def sha(data):

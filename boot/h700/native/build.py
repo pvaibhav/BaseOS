@@ -3,7 +3,6 @@
 import argparse
 import gzip
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -18,6 +17,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SPL = HERE.parent / "spl"
+sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path.insert(0, str(ROOT / "build/tools"))
+import device_profile as profiles  # noqa: E402
+import fdt_edit as fdt_mod  # noqa: E402
+import kernel_gzip as kg  # noqa: E402
+import lz4_frame  # noqa: E402
+from toolchain import find_clang, find_lld, linker_env as make_linker_env, load_module  # noqa: E402
 PIN = "f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739"
 
 
@@ -73,9 +79,6 @@ def model_policy(target, inventory):
             assert 0 < first <= last < 0x100000000
             logo_partition = (first, last - first + 1)
     assert boot_lba is not None and logo_partition is not None
-    profile_spec = importlib.util.spec_from_file_location("native_device_profiles", ROOT / "build/tools/device_profile.py")
-    profiles = importlib.util.module_from_spec(profile_spec)
-    profile_spec.loader.exec_module(profiles)
     profile = next(item for item in profiles.load_profiles() if item["id"] == target)
     logo = {"partition_lba": logo_partition[0], "partition_sectors": logo_partition[1],
             "width": profile["bootlogo_width"], "height": profile["bootlogo_height"],
@@ -151,9 +154,7 @@ def model_policy(target, inventory):
         "vendor_dtb_sha256": sha(toc_items(package)["dtb"]),
         "first_frame": "A32 loader after BL31, before kernel unpack; panel/SPI/DE/TCON initialized",
         "kernel_handoff": "vendor warm display metadata only after validated ready record"}
-    display_spec = importlib.util.spec_from_file_location("native_display_builder", HERE / "build-display.py")
-    display = importlib.util.module_from_spec(display_spec)
-    display_spec.loader.exec_module(display)
+    display = load_module("native_display_builder", HERE / "build-display.py")
     display.contracts(target, policy)
     policy["early_display"]["handoff"] = display.handoff(target, policy)
     return policy
@@ -182,13 +183,6 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
     if single_cpu: policy["bootargs_template"] += " maxcpus=1"
     archive = ROOT / "work/h700-loader/mainline/u-boot-v2026.10.tar.gz"
     assert sha(archive.read_bytes()) == PIN
-    sys.path.insert(0, str(ROOT / "build/tools"))
-    kg_spec = importlib.util.spec_from_file_location("baseos_kernel_gzip", ROOT / "build/tools/kernel_gzip.py")
-    kg = importlib.util.module_from_spec(kg_spec)
-    kg_spec.loader.exec_module(kg)
-    lz4_spec = importlib.util.spec_from_file_location("baseos_lz4_frame", HERE.parent / "lib/lz4_frame.py")
-    lz4_frame = importlib.util.module_from_spec(lz4_spec)
-    lz4_spec.loader.exec_module(lz4_frame)
     source_image = ROOT / "work" / target / "boot-gzip/boot.img"
     original = source_image.read_bytes()
     source_manifest = json.loads(source_image.with_name("manifest.json").read_text())
@@ -202,13 +196,9 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
         # Binary probes are restricted to the one inspected vendor Image.
         assert source_kernel_sha256 == "1332da28ef5dd078963c98cc4e11de816b8fddc7c7b75dab93b79eda68d01bf0"
     output.mkdir(parents=True)
-    clang = shutil.which("clang")
-    lld = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))[-1]
-    linker_env = dict(os.environ)
-    for parent in lld.parents:
-        if (parent / "lib/libLLVM.dylib").is_file():
-            linker_env["DYLD_LIBRARY_PATH"] = str(parent / "lib")
-            break
+    clang = find_clang()
+    lld = find_lld()
+    linker_env = make_linker_env(lld)
     if kernel_probes:
         subprocess.run([clang, "--target=aarch64-none-elf", "-c", str(HERE / "kernel-fault64.S"),
                         "-o", str(output / "kernel-fault.o")], check=True)
@@ -261,9 +251,6 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
     (output / "monitor.bin").write_bytes(monitor)
     # Firmware keeps untouched stock toc["dtb"] at 0x4a200000; only image.bin's
     # Linux FDT defers sdc1 and appends non-blocking bootargs optimizations.
-    fdt_spec = importlib.util.spec_from_file_location("baseos_fdt_edit", ROOT / "build/tools/fdt_edit.py")
-    fdt_mod = importlib.util.module_from_spec(fdt_spec)
-    fdt_spec.loader.exec_module(fdt_mod)
     linux_dtb = bytearray(toc["dtb"])
     fdt_mod.replace(linux_dtb, "sdmmc@04021000", "status", b"okay\0", b"late\0")
     parts[4] = bytes(linux_dtb)
@@ -301,10 +288,7 @@ char *strchr(const char *, int);
 char *strrchr(const char *, int);
 #endif
 """)
-    sys.path.insert(0, str(HERE.parent / "lib"))
-    binding_spec = importlib.util.spec_from_file_location("baseos_fdt_contract", HERE.parent / "contracts/fdt-contract.py")
-    binding = importlib.util.module_from_spec(binding_spec)
-    binding_spec.loader.exec_module(binding)
+    binding = load_module("baseos_fdt_contract", HERE.parent / "contracts/fdt-contract.py")
     inputs = [HERE / name for name in ("entry32.S", "loader.c", "runtime.c")]
     inputs += [HERE / "lz4-stream.c", SPL / "native-handoff.h", Path(__file__), HERE / "lz4-stream.h",
                SPL / "native-panel.h",
@@ -315,6 +299,7 @@ char *strrchr(const char *, int);
                HERE / "panel-init.json", HERE / "panel-spi9.h", SPL / "native-display.h",
                HERE / "vendor-handoff.json", HERE / "derive-handoff.py",
                ROOT / "devices/devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
+               HERE.parent / "lib/lz4_frame.py", HERE.parent / "lib/toolchain.py",
                HERE / "kernel-trace64.S", HERE / "check-entry64.c",
                HERE / "kernel-fault64.S",
                HERE / "monitor-probe64.S", HERE / "initcall64.S",
@@ -407,9 +392,7 @@ char *strrchr(const char *, int);
     shutil.copyfile(SPL / "native-display.h", output / "native-display.h")
     shutil.copyfile(SPL / "native-panel.h", output / "native-panel.h")
     shutil.copyfile(HERE / "lz4-stream.h", output / "lz4-stream.h")
-    display_spec = importlib.util.spec_from_file_location("native_display_builder", HERE / "build-display.py")
-    display = importlib.util.module_from_spec(display_spec)
-    display_spec.loader.exec_module(display)
+    display = load_module("native_display_builder", HERE / "build-display.py")
     display_manifest = display.build(
         output, target, policy, generation,
         default_logo=dict(bytes=len(default_bmp), fnv=default_logo_fnv,

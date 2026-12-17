@@ -8,19 +8,13 @@ set -eu
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 OUT="$HERE/work/vulkan"
 
-sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$@"
-  else
-    shasum -a 256 "$@"
-  fi
-}
-
 STAMP="$(cd "$HERE" && { echo build/scripts/build-vulkan.sh; find graphics/vulkan -type f | LC_ALL=C sort; } | while read -r f; do
-  printf '%s %s\n' "$f" "$(sha256 "$f" | cut -d' ' -f1)"
-done | sha256 | cut -d' ' -f1)"
+  printf '%s %s\n' "$f" "$(baseos_sha256_file "$f")"
+done | baseos_sha256_stdin)"
 
 if [ -f "$OUT/.stamp" ] && [ "$(cat "$OUT/.stamp")" = "$STAMP" ] \
   && [ -f "$OUT/root/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so" ] \

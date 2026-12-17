@@ -15,9 +15,9 @@ Needs clang, the rustup ld.lld, capstone and the running baseos-h700-mainline
 container for the SPL.
 """
 import hashlib
-import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +26,10 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SPL = HERE.parent / "spl"
+sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path.insert(0, str(HERE))
+import prepared_inputs  # noqa: E402
+from toolchain import load_module  # noqa: E402
 CONTAINER = "baseos-h700-mainline"
 ARCHIVE = ROOT / "work/h700-loader/mainline/u-boot-v2026.10.tar.gz"
 CAPSULE_SECTOR, TOC_SECTOR, TOC_BYTES = 16, 32800, 1310720
@@ -49,17 +53,9 @@ def fnv(blob):
     return value
 
 
-def module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    loaded = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loaded)
-    return loaded
-
-
 def inventory(target, out):
-    prep = module("release_prepared_inputs", HERE / "prepared_inputs.py")
     contract = json.loads((HERE.parent / "contracts/compatibility.json").read_text())["targets"][target]
-    provenance, data = prep.prepared_inputs(target, contract)
+    provenance, data = prepared_inputs.prepared_inputs(target, contract)
     out.mkdir(parents=True)
     for name, blob in data.items():
         (out / name).write_bytes(blob)
@@ -69,10 +65,18 @@ def inventory(target, out):
 
 def spl(target, inv, native, parent):
     parent.mkdir()
-    os.link(ARCHIVE, parent / ARCHIVE.name)
-    builder = module("release_spl", SPL / "build-early-mmc.py")
+    staged_archive = parent / ARCHIVE.name
+    try:
+        os.link(ARCHIVE, staged_archive)
+    except OSError:
+        shutil.copyfile(ARCHIVE, staged_archive)
+    builder = load_module("release_spl", SPL / "build-early-mmc.py")
     builder.PARENT = parent.resolve()
     output = parent / "spl"
+    package = ROOT / "work" / target / "boot-gzip/boot-package.bin"
+    if shutil.which("aarch64-linux-gnu-gcc"):
+        builder.main(output, inv / "boot0.bin", True, package, False, native, raw_capsule=True)
+        return output
     remote = "/tmp/baseos-release-spl-" + target
     original = subprocess.run
     state = {"copied": False}
@@ -91,7 +95,6 @@ def spl(target, inv, native, parent):
         return original(command, **kwargs)
 
     builder.subprocess.run = run
-    package = ROOT / "work" / target / "boot-gzip/boot-package.bin"
     builder.main(output, inv / "boot0.bin", True, package, False, native, raw_capsule=True)
     original(["docker", "exec", CONTAINER, "rm", "-rf", remote], check=True)
     return output
@@ -106,9 +109,9 @@ def main():
         out.mkdir(parents=True)
         inv = inventory(target, out / "inventory")
         native = out / "native"
-        module("release_native", HERE / "build.py").build(target, inv, native, raw_capsule=True)
+        load_module("release_native", HERE / "build.py").build(target, inv, native, raw_capsule=True)
         inner = spl(target, inv, native, out / "mainline")
-        module("release_capsule", HERE / "capsule/build.py").build(inner, inv / "boot0.bin", native, out / "capsule")
+        load_module("release_capsule", HERE / "capsule/build.py").build(inner, inv / "boot0.bin", native, out / "capsule")
     package(target, out)
 
 
@@ -132,7 +135,7 @@ def package(target, out):
     assert cookie, "zero cookie cannot be latched"
 
     gzip_package = (ROOT / "work" / target / "boot-gzip/boot-package.bin").read_bytes()
-    recovery = module("release_recovery", HERE / "prepare-recovery-toc.py")
+    recovery = load_module("release_recovery", HERE / "prepare-recovery-toc.py")
     toc, toc_report = recovery.prepare(gzip_package, sha(gzip_package))
     assert len(toc) == TOC_BYTES
 

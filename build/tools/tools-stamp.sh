@@ -16,14 +16,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
-
-sha256() {
-	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum "$1"
-	else
-		shasum -a 256 "$1"
-	fi
-}
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 
 # Relative paths and a fixed sort order keep the stamp identical across
 # machines and independent of glob expansion order.
@@ -32,5 +26,5 @@ export LC_ALL=C
 
 for source in build/scripts/build-tools.sh userspace/src/*.c userspace/src/*.h; do
 	[ -f "$source" ] || continue
-	printf '%s %s\n' "$source" "$(sha256 "$source" | cut -d' ' -f1)"
+	printf '%s %s\n' "$source" "$(baseos_sha256_file "$source")"
 done | sort

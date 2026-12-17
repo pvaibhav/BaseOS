@@ -93,7 +93,7 @@ storage_device_or_child_is_mounted() {
 
 do_setup() {
 	# adb defaults on (same posture as dropbear); /data/no-adb disables just the
-	# adb function. USB storage is independently selected by rcS, which writes
+	# adb function. USB storage is independently selected by baseos-init, which writes
 	# the safely-unmounted block device into /run. The env overrides are test
 	# hooks and also make one-off diagnosis possible without changing policy.
 	adb_enabled=1
@@ -110,7 +110,7 @@ do_setup() {
 		if [ -n "$TEST_MODE" ]; then
 			[ -e "$storage_device" ] || storage_device=
 		else
-			# Defence in depth: rcS kept it unmounted. Refuse a missing
+			# Defence in depth: baseos-init kept it unmounted. Refuse a missing
 			# or non-block backing device even if /run is stale.
 			[ -b "$storage_device" ] || storage_device=
 		fi

@@ -17,7 +17,7 @@ CARD=/dev/mmcblk0p7
 select_early_boot_log
 README=/usr/share/baseos/card-readme.txt
 
-# rcS transfers this early spool to the frontend card after mounting it.
+# baseos-init transfers this early spool to the frontend card after mounting it.
 splash() { [ -x /usr/bin/baseos-splash ] && /usr/bin/baseos-splash --important "$@" 2>/dev/null; }
 
 [ -b "$CARD" ] || { log "no $CARD"; exit 0; }

@@ -52,7 +52,8 @@ def stamp(target):
     h = hashlib.sha256(kernel + config)
     for path in (sorted(SOURCE.rglob('*')) + sorted(LATE_USB.rglob('*'))
                  + sorted(RUMBLE_PWM.rglob('*')) + sorted(PANEL_REFRESH.rglob('*'))
-                 + [Path(__file__), ROOT / 'build/scripts/build-h700-modules.sh', ROOT / 'build/tools/kernel_abi.py']):
+                 + [Path(__file__), ROOT / 'build/scripts/build-h700-modules.sh',
+                    ROOT / 'build/tools/kbuild-4.9.sh', ROOT / 'build/tools/kernel_abi.py']):
         if path.is_file():
             h.update(path.name.encode() + b'\0' + path.read_bytes())
     return h.hexdigest()

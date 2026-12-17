@@ -13,9 +13,9 @@
 # partition offsets still point at the old slot until the reboot.
 #
 # Commands:
-#   apply       find and apply a *.bosupd payload (called from rcS)
+#   apply       find and apply a *.bosupd payload (called from baseos-init)
 #   boot-check  count boots since an update and roll back a slot that never
-#               reaches a frontend session (called from rcS)
+#               reaches a frontend session (called from baseos-init)
 #   confirm     end the trial — the new slot works (called from frontend-session)
 #   status      print the current slot and update state
 #
@@ -41,7 +41,7 @@ STATE="$STATE_DIR/state"
 HISTORY="$STATE_DIR/history"
 LEGACY_COMMITTED_SHA="$STATE_DIR/committed-sha"
 . /usr/share/baseos/boot-log.sh
-# A trial can roll back and reboot before rcS mounts the frontend card. Keep
+# A trial can roll back and reboot before baseos-init mounts the frontend card. Keep
 # those diagnostics on /data until a later normal boot can move them to it.
 if [ "${1:-apply}" = boot-check ]; then
 	select_early_boot_log
@@ -161,7 +161,7 @@ load_geometry() {
 
 # Directories that may hold payloads: the mounted content card first, then this
 # card's own FAT volume if it is not already that card (the two-card layout
-# mounts TF2 at /mnt/sdcard). Reuse rcS's TF1 config mount when present; a
+# mounts TF2 at /mnt/sdcard). Reuse baseos-init's TF1 config mount when present; a
 # standalone invocation mounts its own copy and cleans up only that. Sets $DIRS.
 scan_dirs() {
 	# The USB host owns card files for this whole maintenance boot, including
@@ -425,7 +425,7 @@ apply() {
 	update_log "$version written and checked; restarting into it"
 	cleanup
 	reboot
-	# init takes over from here; hold rcS briefly so it does not race ahead
+	# init takes over from here; hold baseos-init briefly so it does not race ahead
 	# into the frontend session on a system that is already shutting down.
 	sleep 10
 	return 0

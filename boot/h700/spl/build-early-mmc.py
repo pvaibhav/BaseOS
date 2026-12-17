@@ -240,7 +240,8 @@ def main(output: Path, boot0: Path | None = None, dram: bool = False, package: P
     kbody = kconfig.read_text()
     assert "\tselect SPL_LOAD_FIT if SPL\n" in kbody
     kconfig.write_text(kbody.replace("\tselect SPL_LOAD_FIT if SPL\n", ""))
-    mount = "/work/" + output.name + "/u-boot-2026.10"
+    local_cross = shutil.which("aarch64-linux-gnu-gcc") is not None
+    mount = str(source) if local_cross else ("/work/" + output.name + "/u-boot-2026.10")
     flags = f"-DBASEOS_BOOT0_FNV=0x{fnv(backup):08x}u" + (" -DBASEOS_DRAM_CONTROL=1" if dram else "")
     if package: flags += f" -DBASEOS_VENDOR_HANDOFF=1 -DBASEOS_TOC_FNV=0x{fnv(package.read_bytes()):08x}u"
     if trace:
@@ -269,10 +270,15 @@ make HOSTCC=/usr/bin/gcc HOSTCXX=/usr/bin/g++ CROSS_COMPILE=aarch64-linux-gnu- K
     if raw_capsule:
         command = command.replace("--enable SPL_MMC_WRITE", "--disable SPL_MMC_WRITE")
     (output / "build.sh").write_text(command)
-    subprocess.run(["docker", "exec", "baseos-h700-mainline", "/bin/sh", "-euc", command], check=True)
+    if local_cross:
+        subprocess.run(["/bin/sh", "-euc", command], check=True)
+        symbols = subprocess.run(["aarch64-linux-gnu-nm", "-n", str(source / "spl/u-boot-spl")],
+                                 check=True, capture_output=True, text=True).stdout
+    else:
+        subprocess.run(["docker", "exec", "baseos-h700-mainline", "/bin/sh", "-euc", command], check=True)
+        symbols = subprocess.run(["docker", "exec", "baseos-h700-mainline", "aarch64-linux-gnu-nm", "-n",
+                                  mount + "/spl/u-boot-spl"], check=True, capture_output=True, text=True).stdout
     blob = (source / "spl/sunxi-spl.bin").read_bytes()
-    symbols = subprocess.run(["docker", "exec", "baseos-h700-mainline", "aarch64-linux-gnu-nm", "-n",
-                              mount + "/spl/u-boot-spl"], check=True, capture_output=True, text=True).stdout
     (output / "symbols.txt").write_text(symbols)
     assert len(blob) <= 0xc000
     (output / "spl.bin").write_bytes(blob)

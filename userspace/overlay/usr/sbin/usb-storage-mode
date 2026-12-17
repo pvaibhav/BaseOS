@@ -1,7 +1,7 @@
 #!/bin/sh
 # Select safely unmounted user storage for a MENU-requested maintenance boot.
 #
-# rcS calls this before mounting a frontend card. Export the whole TF2 disk
+# baseos-init calls this before mounting a frontend card. Export the whole TF2 disk
 # when it exists, otherwise TF1's p7 data volume. A writable device must never
 # be mounted by BaseOS while a USB host can write it; every failure is a
 # normal-boot no-op.

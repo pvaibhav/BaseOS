@@ -1,4 +1,4 @@
-/* Native boot acceptance. rcS calls it after GPU launch/data setup, before
+/* Native boot acceptance. baseos-init calls it after GPU launch/data setup, before
  * any updater can reboot. Charger acceptance precedes the blocking charger path.
  */
 #define _GNU_SOURCE

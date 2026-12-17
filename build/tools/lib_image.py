@@ -2,7 +2,7 @@
 """What the vendor kernel needs to mount the /usr/lib squashfs image.
 
 build-image.sh stores /usr/lib as an LZ4 squashfs file inside the ext4 root and
-rcS mounts it through a loop device. A kernel without one of these built in
+baseos-init mounts it through a loop device. A kernel without one of these built in
 would start with no libraries at all, so the build asks before it composes.
 
 Usage: lib_image.py check TARGET

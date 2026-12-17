@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-spec = importlib.util.spec_from_file_location("early_mmc_builder", HERE / "build-early-mmc.py")
+spec = importlib.util.spec_from_file_location("early_mmc_builder", ROOT / "boot/h700/spl/build-early-mmc.py")
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
 

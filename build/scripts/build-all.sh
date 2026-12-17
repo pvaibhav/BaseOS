@@ -17,6 +17,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 TARGETS="$*"
 [ -n "$TARGETS" ] || TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
 
@@ -37,46 +39,15 @@ for target in $TARGETS; do
   done
 done
 
-# Same staleness rule as build-stockmod.sh: existence alone cannot see a source
-# edit, and a stale binary beside fresh overlay scripts fails only on a device.
-if [ ! -x "$HERE/work/tools/busybox" ] \
-  || [ ! -x "$HERE/work/tools/bash" ] \
-  || [ ! -x "$HERE/work/tools/dropbearmulti" ] \
-  || [ ! -x "$HERE/work/tools/curl" ] \
-  || [ ! -x "$HERE/work/tools/fbsplash" ] \
-  || [ ! -x "$HERE/work/tools/gptgrow" ] \
-  || [ ! -x "$HERE/work/tools/gptslot" ] \
-  || [ ! -x "$HERE/work/tools/sftp-server" ] \
-  || [ ! -x "$HERE/work/tools/ewdbd" ] \
-  || [ ! -x "$HERE/work/tools/avahi-daemon" ] \
-  || [ ! -x "$HERE/work/tools/boot-clock" ] \
-  || [ ! -x "$HERE/work/tools/baseos-regs" ] \
-  || [ ! -x "$HERE/work/tools/baseos-udevd" ] \
-  || [ ! -x "$HERE/work/tools/baseos-refresh-calibrate" ] \
-  || [ ! -x "$HERE/work/tools/e2fsck" ] \
-  || [ ! -d "$HERE/work/tools/licenses" ] \
-  || ! "$HERE/build/tools/tools-stamp.sh" | cmp -s - "$HERE/work/tools/.stamp"; then
-  "$HERE/build/scripts/build-tools.sh"
-else
-  echo "Reusing shared tools in $HERE/work/tools"
-fi
+baseos_ensure_tools "$HERE"
 
 for target in $TARGETS; do
   echo
   echo "=============================== $target"
   "$HERE/build/scripts/build-rootfs.sh" "$target"
   "$HERE/tests/integration/test-boot-qemu.sh" "$target"
-  # The model's native loader, built fresh from the prepared stock boot0 (needs
-  # clang, the rustup ld.lld, a Python with capstone and unicorn (set
-  # BASEOS_NATIVE_PYTHON) and the running
-  # baseos-h700-mainline container). The image carries it written in place,
-  # and the update payload carries it for its first boot to install.
-  # Generate the target default bootlogo before native firmware compilation so
-  # clean builds embed the exact same BMP that build-image.sh writes onto p2.
-  "$HERE/build/tools/make-bootlogo.sh" "$target"
+  "$HERE/build/scripts/build-native-boot.sh" "$target"
   native="$HERE/work/$target/native-release"
-  rm -rf "$native"
-  "${BASEOS_NATIVE_PYTHON:-python3}" "$HERE/boot/h700/native/build-release.py" "$target" "$native"
   "$HERE/build/scripts/build-image.sh" "$target" --native-release "$native/release"
   "$HERE/build/scripts/build-update.sh" "$target"
 
@@ -109,11 +80,7 @@ for target in $TARGETS; do
   for artifact in "baseos-$target-$VERSION.img.zip" "baseos-$target-$VERSION.bosupd"; do
     path="$HERE/work/$target/$artifact"
     [ -f "$path" ] || continue
-    if command -v sha256sum >/dev/null 2>&1; then
-      sum="$(sha256sum "$path" | cut -d' ' -f1)"
-    else
-      sum="$(shasum -a 256 "$path" | cut -d' ' -f1)"
-    fi
+    sum="$(baseos_sha256_file "$path")"
     printf "  %s  %s\n" "$sum" "$artifact"
   done
 done

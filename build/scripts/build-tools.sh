@@ -142,7 +142,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 '
 
 # e2fsck: the vendor initramfs used to check the root filesystem on every boot.
-# BaseOS boots without it, so rcS runs this checker itself, and only when the
+# BaseOS boots without it, so baseos-init runs this checker itself, and only when the
 # filesystem carries recorded errors. Built alone and static; nothing else from
 # e2fsprogs ships.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '

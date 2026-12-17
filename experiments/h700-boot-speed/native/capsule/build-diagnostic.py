@@ -14,13 +14,15 @@ def build(inner, stock, native_manifest_path, output, purpose):
     if native_manifest_path.is_dir():
         native_manifest_path /= "manifest.json"
     assert purpose.strip() and not output.exists()
-    spec = importlib.util.spec_from_file_location("capsule_control_builder", HERE / "build.py")
+    capsule_dir = ROOT / "boot/h700/native/capsule"
+    spec = importlib.util.spec_from_file_location("capsule_control_builder", capsule_dir / "build.py")
     capsule = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(capsule)
     native = json.loads(native_manifest_path.read_text())
-    pins = {str((HERE / name).relative_to(ROOT)): capsule.sha((HERE / name).read_bytes())
-            for name in (*capsule.SOURCES, Path(__file__).name)}
-    pins["src/native-attempt.h"] = capsule.sha((ROOT / "src/native-attempt.h").read_bytes())
+    pins = {str((capsule_dir / name).relative_to(ROOT)): capsule.sha((capsule_dir / name).read_bytes())
+            for name in capsule.SOURCES}
+    pins[str(Path(__file__).resolve().relative_to(ROOT))] = capsule.sha(Path(__file__).read_bytes())
+    pins["userspace/src/native-attempt.h"] = capsule.sha((ROOT / "userspace/src/native-attempt.h").read_bytes())
     derivation = {"version": 1, "purpose": purpose, "diagnostic": True,
                   "base_native_manifest_sha256": capsule.sha(native_manifest_path.read_bytes()),
                   "base_native_generation": native["generation"],

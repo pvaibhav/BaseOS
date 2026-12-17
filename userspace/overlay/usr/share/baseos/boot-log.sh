@@ -19,8 +19,8 @@ log() {
 		printf '%s %s\n' "$log_uptime" "$*" >> "$LOG"; } 2>/dev/null || :
 }
 
-# Pre-card update checks and expansion run synchronously in rcS. Preserve their
-# diagnostics until rcS (or a later session mount retry) can append to the card.
+# Pre-card update checks and expansion run synchronously in baseos-init. Preserve their
+# diagnostics until baseos-init (or a later session mount retry) can append to the card.
 flush_early_boot_log() {
 	[ "$LOG" = /mnt/sdcard/baseos-boot.log ] || return 0
 	if [ -f /data/baseos-boot.log ]; then

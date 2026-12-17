@@ -5,6 +5,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 FIRMWARE_DIR="${1:?usage: $0 <firmware-directory> [target ...]}"
 shift
 [ -d "$FIRMWARE_DIR" ] || { echo "firmware directory not found: $FIRMWARE_DIR" >&2; exit 1; }
@@ -31,30 +33,7 @@ for target in $TARGETS; do
 	"$HERE/scripts/prepare/prepare-stock.sh" "$target" "$image"
 done
 
-# Rebuild when a binary is missing *or* when src/ has moved on since the cached
-# ones were compiled. Existence alone is not enough: editing src/fbsplash.c and
-# rebuilding used to ship the previous binary with the new overlay scripts.
-if [ ! -x "$HERE/work/tools/busybox" ] \
-  || [ ! -x "$HERE/work/tools/bash" ] \
-  || [ ! -x "$HERE/work/tools/dropbearmulti" ] \
-  || [ ! -x "$HERE/work/tools/curl" ] \
-  || [ ! -x "$HERE/work/tools/fbsplash" ] \
-  || [ ! -x "$HERE/work/tools/gptgrow" ] \
-  || [ ! -x "$HERE/work/tools/gptslot" ] \
-  || [ ! -x "$HERE/work/tools/sftp-server" ] \
-  || [ ! -x "$HERE/work/tools/ewdbd" ] \
-  || [ ! -x "$HERE/work/tools/avahi-daemon" ] \
-  || [ ! -x "$HERE/work/tools/boot-clock" ] \
-  || [ ! -x "$HERE/work/tools/baseos-regs" ] \
-  || [ ! -x "$HERE/work/tools/baseos-udevd" ] \
-  || [ ! -x "$HERE/work/tools/baseos-refresh-calibrate" ] \
-  || [ ! -x "$HERE/work/tools/e2fsck" ] \
-  || [ ! -d "$HERE/work/tools/licenses" ] \
-  || ! "$HERE/build/tools/tools-stamp.sh" | cmp -s - "$HERE/work/tools/.stamp"; then
-	"$HERE/build/scripts/build-tools.sh"
-else
-	echo "Reusing shared tools in $HERE/work/tools"
-fi
+baseos_ensure_tools "$HERE"
 
 for target in $TARGETS; do
 	"$HERE/build/scripts/build-rootfs.sh" "$target"

@@ -24,7 +24,12 @@ from pathlib import Path
 
 import fdt_edit
 
-CATALOG = Path(__file__).resolve().parents[2] / "build/manifest/kernel-gzip.json"
+_PARENTS = Path(__file__).resolve().parents
+CATALOG = (
+    _PARENTS[2] / "build/manifest/kernel-gzip.json"
+    if len(_PARENTS) > 2
+    else Path("/manifest/kernel-gzip.json")
+)
 STAMP = 0x5F0A6C39
 # First-stage loader: fixed place and length, verbosity byte in its private
 # header. It rewrites its own first sector on the card at every boot; the body

@@ -17,9 +17,26 @@ def frame(block: bytes, output_size: int) -> bytes:
     return struct.pack("<4I", 0x344C4F42, len(block), output_size, fnv(block)) + block
 
 
+def _load_liblz4() -> ctypes.CDLL:
+    candidates = [
+        ctypes.util.find_library("lz4"),
+        "liblz4.so.1",
+        "liblz4.so",
+        "/opt/homebrew/opt/lz4/lib/liblz4.dylib",
+        "/usr/local/opt/lz4/lib/liblz4.dylib",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            return ctypes.CDLL(candidate)
+        except OSError:
+            continue
+    raise OSError("liblz4 not found; install liblz4-dev (Linux) or brew install lz4 (macOS)")
+
+
 def compress(payload: bytes) -> bytes:
-    library = ctypes.util.find_library("lz4") or "/opt/homebrew/opt/lz4/lib/liblz4.dylib"
-    lib = ctypes.CDLL(library)
+    lib = _load_liblz4()
     lib.LZ4_compressBound.argtypes = [ctypes.c_int]
     lib.LZ4_compress_HC.argtypes = [
         ctypes.c_void_p,

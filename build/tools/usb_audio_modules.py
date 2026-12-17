@@ -69,6 +69,7 @@ def needed(config):
 
 def tool_files():
     return [Path(__file__), ROOT / 'build/scripts/build-usb-audio-modules.sh',
+            ROOT / 'build/tools/kbuild-4.9.sh',
             ROOT / 'build/tools/audio_module.py', ROOT / 'build/tools/kernel_abi.py']
 
 

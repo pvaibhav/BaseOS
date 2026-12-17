@@ -68,7 +68,7 @@ PRIMARY_SECTORS=$((TOTAL_SECTORS - 4 - PRIMARY_START + 1))
 # Host-native: image compose is mke2fs/mksquashfs/mkfs.vfat/GPT/tar only (aarch64
 # work is earlier). Explicit host platform avoids a cached arm64 image on Intel.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$WORK":/work -v "$HERE/build/tools":/tools:ro \
+  -v "$WORK":/work \
   -v "$HERE":/repo:ro \
   -v "${NATIVE_RELEASE:-$HERE}":/native-release:ro -e NATIVE_RELEASE="$NATIVE_RELEASE" \
   -v "$HERE/build/manifest":/manifest:ro \
@@ -89,13 +89,13 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   # Preserve the StockMod boot chain and first four partitions, then resize.
   cp /work/boot-prefix.img "$OUT"
   truncate -s $((TOTAL_SECTORS * 512)) "$OUT"
-  python3 /tools/mkgpt.py "$OUT" "$TOTAL_SECTORS" "$SLOT_SECTORS" "$UDISK_SECTORS"
+  python3 /repo/build/tools/mkgpt.py "$OUT" "$TOTAL_SECTORS" "$SLOT_SECTORS" "$UDISK_SECTORS"
 
   # Derive the matched gzip kernel/U-Boot pair from verified prepared inputs.
   # The original prepared cache stays untouched for provenance and recovery.
-  python3 /tools/kernel_gzip.py apply "$TARGET" /work/boot-prefix.img "$OUT"
+  python3 /repo/build/tools/kernel_gzip.py apply "$TARGET" /work/boot-prefix.img "$OUT"
   if [ -n "$NATIVE_RELEASE" ]; then
-    python3 /tools/source_manifest.py write-native /work/source.json "$TARGET" \
+    python3 /repo/build/tools/source_manifest.py write-native /work/source.json "$TARGET" \
       /work/boot-prefix.img "$OUT" /native-release
     echo "native boot files written: generation $(cat /native-release/generation)"
   fi
@@ -246,7 +246,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   cmp /work/bootlogo.bmp /tmp/embedded-bootlogo.bmp
   minfo -i "$OUT@@$((PRIMARY_START * 512))" 2>/dev/null \
     | grep -E "disk size|cluster size" | head -2
-  python3 /tools/source_manifest.py verify-image /work/source.json "$TARGET" \
+  python3 /repo/build/tools/source_manifest.py verify-image /work/source.json "$TARGET" \
     /work/boot-prefix.img "$OUT" /tmp/embedded-bootlogo.bmp ${NATIVE_RELEASE:+--native /native-release}
 
   rm -f /tmp/p5.img /tmp/p6.img /tmp/embedded-bootlogo.bmp /tmp/usr-lib.sqfs /tmp/usr-lib.p5

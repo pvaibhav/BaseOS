@@ -130,7 +130,7 @@ chk "ewdbd config matches target"       "test \"\$(ewdbd getprop ro.product.devi
 # them. Together with EHCI 2 that makes six root hubs, as on the vendor boot.
 chk "USB host module loaded (h700_late_usb)" "grep -q h700_late_usb /proc/modules"
 chk "all six USB host controllers started"   "test \"\$(ls -d /sys/bus/usb/devices/usb[0-9]* | wc -l)\" -ge 6"
-# Images keep /usr/lib in a squashfs file that rcS mounts over the directory.
+# Images keep /usr/lib in a squashfs file that baseos-init mounts over the directory.
 chk "/usr/lib is the squashfs image"         "grep -q ' /usr/lib squashfs ro' /proc/mounts"
 chk "dynamic loader is in place"             "test -x /lib/ld-linux-aarch64.so.1"
 chk "writable cache dir (/root/.cache)"      "test -d /root/.cache && test -w /root/.cache"

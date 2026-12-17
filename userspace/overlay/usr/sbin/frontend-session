@@ -45,7 +45,7 @@ if [ "$boot_steps_done" = 0 ] && [ ! -s /run/usb-storage-device ] \
 	&& [ -x /usr/sbin/baseos-boot-migrate ]; then
 	if ! BASEOS_BOOT_LOG="$LOG" /usr/sbin/baseos-boot-migrate; then
 		# Failure with an unverified restore must not trigger a reboot or trial
-		# confirmation. ADB started by rcS stays available for recovery.
+		# confirmation. ADB started by baseos-init stays available for recovery.
 		while :; do sleep 3600; done
 	fi
 fi
@@ -82,7 +82,7 @@ important_splash() {
 		&& /usr/bin/baseos-splash --important "$@" 2>/dev/null
 }
 
-# rcS has kept the selected device unmounted and handed it to the USB gadget.
+# baseos-init has kept the selected device unmounted and handed it to the USB gadget.
 # Never race the host by mounting it or starting a frontend.
 # The host owns the volume until the next reboot; the static message names the
 # critical safety action without adding animation or a resident UI.
@@ -105,7 +105,7 @@ if [ -s /run/usb-storage-device ]; then
 	while :; do sleep 3600; done
 fi
 
-# The card should already be mounted by rcS; retry here covers slow cards
+# The card should already be mounted by baseos-init; retry here covers slow cards
 # and hot re-insertion after an unmount.
 n=0
 while ! mountpoint -q "$SD" 2>/dev/null; do
@@ -188,7 +188,7 @@ elif [ -f "$SD/.system/h700/paks/MinUI.pak/launch.sh" ]; then
 	LAUNCH="$SD/.system/h700/paks/MinUI.pak/launch.sh"
 	FRONTEND=nextui
 elif [ -f /mnt/SDCARD/spruce/scripts/runtime.sh ]; then
-	# rcS aliases /mnt/SDCARD to the selected card. Spruce uses that path
+	# baseos-init aliases /mnt/SDCARD to the selected card. Spruce uses that path
 	# for its runtime and helpers; invoke the script without needing chmod.
 	LAUNCH=/mnt/SDCARD/spruce/scripts/runtime.sh
 	FRONTEND=spruce
@@ -200,7 +200,7 @@ if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
 	if [ "$FRONTEND" = slot ] || [ "$FRONTEND" = generic ]; then
 		cd "$SD" || exit 1
 	fi
-	# rcS loads mali_kbase in the background; make sure /dev/mali0 exists
+	# baseos-init loads mali_kbase in the background; make sure /dev/mali0 exists
 	# before the frontend initializes graphics (near-always already true).
 	m=0
 	while [ ! -e /dev/mali0 ] && [ "$m" -lt 300 ]; do

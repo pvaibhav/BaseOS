@@ -29,7 +29,7 @@ class PreparedCacheTests(unittest.TestCase):
         for filename in ("cache-pack.sh", "fetch-prepared.sh"):
             shutil.copy2(REPO / "scripts/prepare" / filename, self.root / "scripts/prepare" / filename)
         for filename in (
-            "device_profile.py", "docker-platform.sh", "prepare_stock.py",
+            "common.sh", "device_profile.py", "docker-platform.sh", "prepare_stock.py",
             "source_manifest.py", "kernel_gzip.py", "fdt_edit.py", "verify_harvest.py",
         ):
             shutil.copy2(REPO / "build/tools" / filename, self.root / "build/tools" / filename)

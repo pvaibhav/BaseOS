@@ -12,6 +12,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
 eval "$(python3 "$HERE/build/tools/device_profile.py" shell "$TARGET")"
@@ -20,8 +22,8 @@ TOOLS="$HERE/work/tools"
 
 [ -f "$WORK/source.json" ] || { echo "missing $WORK/source.json (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
 [ -f "$WORK/stock-harvest.tar" ] || { echo "missing $WORK/stock-harvest.tar (run prepare-stock.sh $TARGET IMAGE)"; exit 1; }
-for tool in busybox bash dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate e2fsck; do
-  [ -x "$TOOLS/$tool" ] || { echo "missing $TOOLS/$tool (run build-tools.sh)"; exit 1; }
+for tool in $BASEOS_TOOLS_LIST; do
+  [ -x "$TOOLS/$tool" ] || { echo "missing $TOOLS/$tool (run make tools)"; exit 1; }
 done
 BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
 [ -n "$BASEOS_VERSION" ] || { echo "VERSION is empty"; exit 1; }
@@ -103,19 +105,19 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   rm -f "$R"/usr/lib/aarch64-linux-gnu/alsa-lib/*.a "$R"/usr/lib/aarch64-linux-gnu/alsa-lib/*.la
   # The build is mandatory: do not silently ship only its userspace loader.
   install -m 644 /work/audio-module/h700_speaker_amp.ko "$R/usr/lib/modules/h700_speaker_amp.ko"
-  # Starts the USB host controllers and deferred sdc1 SDIO controller; see rcS.
+  # Starts the USB host controllers and deferred sdc1 SDIO controller; see baseos-init.
   install -m 644 /work/audio-module/h700_late_usb.ko "$R/usr/lib/modules/h700_late_usb.ko"
   install -m 644 /work/audio-module/h700_late_sdc1.ko "$R/usr/lib/modules/h700_late_sdc1.ko"
-  # Software PWM wrapper for the AXP2202 boolean moto rumble node; see rcS.
+  # Software PWM wrapper for the AXP2202 boolean moto rumble node; see baseos-init.
   install -m 644 /work/audio-module/h700_rumble_pwm.ko "$R/usr/lib/modules/h700_rumble_pwm.ko"
-  # Runtime LCD panel refresh-rate control (/sys/kernel/baseos_panel/); see rcS.
+  # Runtime LCD panel refresh-rate control (/sys/kernel/baseos_panel/); see baseos-init.
   install -m 644 /work/audio-module/h700_panel_refresh.ko "$R/usr/lib/modules/h700_panel_refresh.ko"
   # Present only for kernels built without the USB audio driver.
   for module in /work/usb-audio/*.ko; do
     [ ! -f "$module" ] || install -m 644 "$module" "$R/usr/lib/modules/"
   done
 
-  # flat module paths used by rcS / setBluetooth.sh
+  # flat module paths used by baseos-init / setBluetooth.sh
   [ ! -f "$R/usr/lib/modules/4.9.170/kernel/drivers/net/wireless/rtl8821cs/8821cs.ko" ] \
     || ln -sf 4.9.170/kernel/drivers/net/wireless/rtl8821cs/8821cs.ko "$R/usr/lib/modules/8821cs.ko"
   [ ! -f "$R/usr/lib/modules/4.9.170/kernel/drivers/bluetooth/rtl_btlpm.ko" ] \
@@ -287,7 +289,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   [ ! -f "$R/usr/lib/aarch64-linux-gnu/libc.so.6" ] \
     || chmod 755 "$R/usr/lib/aarch64-linux-gnu/libc.so.6"
   # Root filesystem repair for boots without the vendor initramfs, which used
-  # to run its own. rcS calls it only when the filesystem has recorded errors.
+  # to run its own. baseos-init calls it only when the filesystem has recorded errors.
   cp /tools/e2fsck "$R/usr/sbin/e2fsck"
   chmod 755 "$R/usr/sbin/e2fsck"
   # Existing updaters install this ordinary rootfs. The new system performs

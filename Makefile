@@ -9,7 +9,7 @@ IMAGE ?=
 FIRMWARE_DIR ?=
 STAMP ?=
 
-.PHONY: help fetch build tools rootfs image update modules usb-audio vulkan \
+.PHONY: help fetch build tools rootfs native image update modules usb-audio vulkan \
         stockmod prepare verify cache-pack flash validate \
         test test-host test-docker test-prepared test-emulation test-image test-all
 
@@ -35,6 +35,9 @@ tools: ## Build shared static aarch64 tools into work/tools
 
 rootfs: ## Build rootfs archive for TARGET
 	./build/scripts/build-rootfs.sh $(TARGET)
+
+native: ## Build containerized H700 fast native boot loader for TARGET
+	./build/scripts/build-native-boot.sh $(TARGET)
 
 image: ## Compose flashable SD image for TARGET (stock bootloader)
 	./build/scripts/build-image.sh $(TARGET)

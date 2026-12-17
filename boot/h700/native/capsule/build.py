@@ -8,10 +8,13 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
+sys.path.insert(0, str(HERE.parents[1] / "lib"))
+from toolchain import find_clang, find_lld, linker_env  # noqa: E402
 SOURCES = ("contract.json", "build.py", "entry.S", "capsule.c", "payloads.S", "include/string.h")
 
 
@@ -69,13 +72,9 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
     (output / "config-values.h").write_text(
         f"#define NATIVE_FNV 0x{fnv(image):08x}u\n#define STOCK_FNV 0x{fnv(stock):08x}u\n"
         f"#define CAPSULE_COOKIE 0x{cookie:08x}u\n")
-    clang = shutil.which("clang")
-    lld = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))[-1]
-    env = dict(os.environ)
-    for parent in lld.parents:
-        if (parent / "lib/libLLVM.dylib").is_file():
-            env["DYLD_LIBRARY_PATH"] = str(parent / "lib")
-            break
+    clang = find_clang()
+    lld = find_lld()
+    env = linker_env(lld)
     flags = ["--target=armv7a-none-eabi", "-march=armv8-a", "-mcpu=cortex-a53", "-marm", "-mfloat-abi=soft",
              "-Oz", "-ffunction-sections", "-fdata-sections", "-fno-stack-protector", "-fno-unwind-tables",
              "-fno-asynchronous-unwind-tables", "-ffreestanding", "-fno-builtin", "-fstack-usage",

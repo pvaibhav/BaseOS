@@ -1,5 +1,5 @@
 #!/bin/sh
-# Apply TF1's plain-text settings once, before services start. rcS supplies the
+# Apply TF1's plain-text settings once, before services start. baseos-init supplies the
 # mounted TF1 file; no argument (including USB-storage boots) means defaults.
 # Card contents are data, never shell code. Only non-secret settings survive in
 # /run/baseos.conf; /etc/hostname and /etc/hosts point at the runtime files.

@@ -18,13 +18,15 @@ ROOT = HERE.parents[2]
 
 
 def replay(target):
-    spec = importlib.util.spec_from_file_location("derive_parity", HERE / "verify-handoff-parity.py")
+    spec = importlib.util.spec_from_file_location(
+        "derive_parity", ROOT / "experiments/h700-boot-speed/native/verify-handoff-parity.py"
+    )
     gate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate)
     prefix = (ROOT / "work" / target / "boot-prefix.img").read_bytes()
     package = (ROOT / "work" / target / "boot-gzip/boot-package.bin").read_bytes()
     boot = (ROOT / "work" / target / "boot-gzip/boot.img").read_bytes()
-    contract = json.loads((HERE.parent / "evidence/compatibility.json").read_text())["targets"][target]
+    contract = json.loads((HERE.parent / "contracts/compatibility.json").read_text())["targets"][target]
     assert gate.sha(package) == contract["package_sha256"]
     parts = gate.gpt(prefix)
     env_at = parts["env"][0]
@@ -69,7 +71,7 @@ def main():
     parser.add_argument("--target", action="append")
     parser.add_argument("--output", type=Path, default=HERE / "vendor-handoff.json")
     args = parser.parse_args()
-    targets = args.target or sorted(json.loads((HERE.parent / "evidence/compatibility.json").read_text())["targets"])
+    targets = args.target or sorted(json.loads((HERE.parent / "contracts/compatibility.json").read_text())["targets"])
     result = dict(version=1, ram_bytes=[0x40000000, 0x80000000],
                   derivation="actual vendor reserve/initr_malloc/env hash table/display/FAT/boot sequence, with and without logo",
                   models={})

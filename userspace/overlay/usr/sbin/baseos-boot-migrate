@@ -428,7 +428,7 @@ SYS="$ROOT/sys"
 [ ! -e "$STATE/complete" ] || exit 0
 [ ! -s "$ROOT/run/usb-storage-device" ] || exit 0
 [ -f "$ASSETS/manifest" ] || exit 0
-# rcS can substitute tmpfs when userdata cannot mount. Backups on that fallback
+# baseos-init can substitute tmpfs when userdata cannot mount. Backups on that fallback
 # would disappear at reboot, so never migrate without the real writable ext4.
 if [ -z "$ROOT" ] && ! awk '
   $1 == "/dev/mmcblk0p6" && $2 == "/data" && $3 == "ext4" &&

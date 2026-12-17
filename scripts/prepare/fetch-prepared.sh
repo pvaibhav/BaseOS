@@ -21,6 +21,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 
 PREPARED="$HERE/build/manifest/prepared"
 CACHE_DIR="$HERE/work/prepared"
@@ -44,14 +46,6 @@ done
 WANT_SHA="$(cut -d' ' -f1 < "$PREPARED/bundle.sha256")"
 NAME="$(awk '{print $NF}' < "$PREPARED/bundle.sha256")"
 URL="${BASEOS_PREPARED_URL:-$(cat "$PREPARED/bundle.url")}"
-
-sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d' ' -f1
-  else
-    shasum -a 256 "$1" | cut -d' ' -f1
-  fi
-}
 
 # A source.json in work/ that differs from the committed one means a local
 # prepare-stock.sh run against different firmware. Overwriting it would throw
@@ -99,7 +93,7 @@ if [ -n "$BUNDLE" ]; then
 else
   mkdir -p "$CACHE_DIR"
   BUNDLE="$CACHE_DIR/$NAME"
-  if [ -f "$BUNDLE" ] && [ "$(sha256_of "$BUNDLE")" = "$WANT_SHA" ]; then
+  if [ -f "$BUNDLE" ] && [ "$(baseos_sha256_file "$BUNDLE")" = "$WANT_SHA" ]; then
     echo "using previously downloaded $BUNDLE"
   else
     echo "downloading $URL"
@@ -108,7 +102,7 @@ else
   fi
 fi
 
-GOT_SHA="$(sha256_of "$BUNDLE")"
+GOT_SHA="$(baseos_sha256_file "$BUNDLE")"
 if [ "$GOT_SHA" != "$WANT_SHA" ]; then
   echo "bundle SHA-256 mismatch — refusing to unpack" >&2
   echo "  expected $WANT_SHA" >&2

@@ -26,6 +26,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
+# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/common.sh"
 STAMP="${1:-$(date +%Y%m%d)}"
 case "$STAMP" in
   [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
@@ -90,11 +92,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   ls -l "/work/prepared/$NAME"
 '
 
-if command -v sha256sum >/dev/null 2>&1; then
-  BUNDLE_SHA="$(sha256sum "$OUT_DIR/$NAME" | cut -d' ' -f1)"
-else
-  BUNDLE_SHA="$(shasum -a 256 "$OUT_DIR/$NAME" | cut -d' ' -f1)"
-fi
+BUNDLE_SHA="$(baseos_sha256_file "$OUT_DIR/$NAME")"
 printf "%s  %s\n" "$BUNDLE_SHA" "$NAME" > "$PREPARED/bundle.sha256"
 printf "%s/releases/download/%s/%s\n" "$REPO_URL" "$TAG" "$NAME" > "$PREPARED/bundle.url"
 
