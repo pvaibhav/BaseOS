@@ -38,7 +38,9 @@ import zlib
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-sys.path.insert(0, str(HERE.parent))
+BOOT_H700 = ROOT / "boot/h700"
+BOOT_NATIVE = BOOT_H700 / "native"
+sys.path.insert(0, str(BOOT_H700 / "lib"))
 import fdt
 import unicorn as u
 from unicorn import arm_const as a
@@ -66,8 +68,8 @@ def module(name, path):
 
 TR = module("parity_vendor_trace", HERE.parent / "uboot-trace.py")
 NV = module("parity_native_display", HERE / "verify-loader-display.py")
-BUILD = module("parity_native_build", HERE / "build.py")
-BINDING = module("parity_dram_binding", HERE.parent / "variant-survey/fdt-contract.py")
+BUILD = module("parity_native_build", BOOT_NATIVE / "build.py")
+BINDING = module("parity_dram_binding", BOOT_H700 / "contracts/fdt-contract.py")
 
 
 def sha(data):
@@ -375,8 +377,8 @@ def native_capture(directory, native, inputs, mode, real_decode, bmp):
                       inputs["boot_reason"], 0))
     struct.pack_into("<I", record, 196, NV.fnv(record))
     target = manifest["target"]
-    engine = json.loads((HERE / "display-engine.json").read_text())["models"][target]
-    init = json.loads((HERE / "panel-init.json").read_text())
+    engine = json.loads((BOOT_NATIVE / "display-engine.json").read_text())["models"][target]
+    init = json.loads((BOOT_NATIVE / "panel-init.json").read_text())
     names = init["models"][target]
     fallback = names["old"] or names["boe"]
     streams = [init["streams"][names[p] or fallback] for p in ("old", "boe")]
@@ -544,7 +546,7 @@ def prepare(target, args, build=True):
         assert not native.exists(), f"incomplete build {native}; choose a fresh --build-root"
         log = args.output / (target + ".build.log")
         with log.open("w") as stream:
-            subprocess.run([sys.executable, str(HERE / "build-release.py"), target, str(native)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+            subprocess.run([sys.executable, str(BOOT_NATIVE / "build-release.py"), target, str(native)], stdout=stream, stderr=subprocess.STDOUT, check=True)
     return native / "native"
 
 
@@ -571,9 +573,9 @@ def capture_cached(directory, fingerprint, callback, fresh):
 
 
 def source_hashes():
-    paths = [HERE.parent / "uboot-trace.py", ROOT / "tests/test-fast-boot-emulation.py", HERE.parent / "fdt.py",
-             HERE / "verify-loader-display.py", HERE / "verify.py", HERE / "build.py",
-             HERE / "display-engine.json", HERE / "panel-init.json", HERE / "panel-contract.json"]
+    paths = [HERE.parent / "uboot-trace.py", ROOT / "tests/emulation/test-fast-boot-emulation.py", BOOT_H700 / "lib/fdt.py",
+             HERE / "verify-loader-display.py", HERE / "verify.py", BOOT_NATIVE / "build.py",
+             BOOT_NATIVE / "display-engine.json", BOOT_NATIVE / "panel-init.json", BOOT_NATIVE / "panel-contract.json"]
     hashes = {str(p.relative_to(ROOT)): sha(p.read_bytes()) for p in paths}
     # Report prose and classification edits do not invalidate an expensive
     # capture; all code which can change captured bytes remains in the key.
@@ -601,8 +603,9 @@ def run_target(target, options):
     card = Card([(0, prefix), (parts["boot"][0], boot)])
     bmp, entry_at = card_logo(card, parts)
     no_logo_card = Card(card.extents + [(entry_at, b"\xe5")])
-    banks = json.loads((HERE.parent / "evidence/compatibility.json").read_text())["targets"][target]["dram_candidates"]
-    contract = json.loads((HERE.parent / "evidence/compatibility.json").read_text())["targets"][target]
+    compat = json.loads((BOOT_H700 / "contracts/compatibility.json").read_text())["targets"][target]
+    banks = compat["dram_candidates"]
+    contract = compat
     assert sha(package) == contract["package_sha256"]
     items = BUILD.toc_items(package)
     stock_code = items["u-boot"]

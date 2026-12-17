@@ -33,9 +33,17 @@ if [ "$GOT_SHA" != "$UBOOT_SHA256" ]; then
 	exit 1
 fi
 
+# Prepare the matched gzip kernel/U-Boot inputs so `make native` works standalone
+# after `make fetch` without requiring `make rootfs` first.
+python3 "$HERE/build/tools/kernel_gzip.py" prepare \
+	"$TARGET" "$HERE/work/$TARGET/boot-prefix.img" "$HERE/work/$TARGET/boot-gzip"
+
 # Generate the target default bootlogo before native firmware compilation so
 # clean builds embed the exact same BMP that build-image.sh writes onto p2.
-"$HERE/build/tools/make-bootlogo.sh" "$TARGET"
+# In host-only mode, reuse an existing bootlogo.bmp so Docker is not required.
+if [ "${BASEOS_NATIVE_HOST:-0}" != "1" ] || [ ! -f "$HERE/work/$TARGET/bootlogo.bmp" ]; then
+	"$HERE/build/tools/make-bootlogo.sh" "$TARGET"
+fi
 
 OUT="$HERE/work/$TARGET/native-release"
 rm -rf "$OUT"
@@ -45,17 +53,16 @@ if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
 	exit 0
 fi
 
-STAMP_FILE="$HERE/work/h700-loader/.docker-stamp"
-WANT_STAMP="$(baseos_sha256_file "$HERE/boot/h700/Dockerfile")"
-if ! docker image inspect baseos-h700-boot >/dev/null 2>&1 \
-	|| [ ! -f "$STAMP_FILE" ] \
-	|| [ "$(cat "$STAMP_FILE")" != "$WANT_STAMP" ]; then
-	docker build --platform "$BASEOS_DOCKER_PLATFORM_HOST" -t baseos-h700-boot "$HERE/boot/h700"
-	printf '%s\n' "$WANT_STAMP" > "$STAMP_FILE"
+# Tag the container image by its Dockerfile hash so different checkouts never
+# collide on a mutable image tag.
+TAG="$(baseos_sha256_file "$HERE/boot/h700/Dockerfile" | cut -c1-12)"
+IMAGE="baseos-h700-boot:$TAG"
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+	docker build --platform "$BASEOS_DOCKER_PLATFORM_HOST" -t "$IMAGE" "$HERE/boot/h700"
 fi
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 	-v "$HERE":/repo \
 	-w /repo \
-	baseos-h700-boot \
+	"$IMAGE" \
 	python3 /repo/boot/h700/native/build-release.py "$TARGET" "/repo/work/$TARGET/native-release"

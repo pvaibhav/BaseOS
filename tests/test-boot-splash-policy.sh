@@ -20,7 +20,7 @@ run_splash() {
 
 # The regular boot chain has no splash process on its critical path.
 if grep -Eq 'baseos-splash|fbsplash' \
-	"$HERE/userspace/overlay/init" "$HERE/userspace/src/baseos-init.c"; then
+	"$HERE/userspace/overlay/init" "$HERE/userspace/src/baseos-init.c" "$HERE/userspace/src/init"/*.h; then
 	echo "routine boot script invokes the splash renderer" >&2
 	exit 1
 fi

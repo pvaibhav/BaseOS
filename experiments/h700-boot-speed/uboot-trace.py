@@ -46,7 +46,7 @@ from unicorn import UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_INSN_INVALID, UC_HOOK_M
 from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP
 
 REPO = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("harness", REPO / "tests/test-fast-boot-emulation.py")
+spec = importlib.util.spec_from_file_location("harness", REPO / "tests/emulation/test-fast-boot-emulation.py")
 harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
 Failed, Machine, UBOOT, FDT, RETURN, STACK = (harness.Failed, harness.Machine, harness.UBOOT, harness.FDT,
@@ -733,7 +733,7 @@ def main() -> int:
     parser.add_argument("--pe6", choices=("high", "low"), default="high",
                         help="panel strap PE6 (high: the RG SP's lcd_type=old)")
     args = parser.parse_args()
-    tool = REPO / "tools/kernel_gzip.py"
+    tool = REPO / "build/tools/kernel_gzip.py"
     sys.path.insert(0, str(tool.parent))
     spec = importlib.util.spec_from_file_location("kernel_gzip_pinned", tool)
     kernel_gzip = importlib.util.module_from_spec(spec)

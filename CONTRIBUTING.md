@@ -48,9 +48,11 @@ v2026.10 archive into `work/h700-loader/mainline/` on first use. No manual
 `clang`, `ld.lld`, `liblz4`, Python venv, or persistent container setup is
 needed on the Mac.
 
-To run the native boot build directly on a host machine with `clang`, `ld.lld`,
-`liblz4`, `aarch64-linux-gnu-gcc`, and `capstone` installed instead of Docker,
-set `BASEOS_NATIVE_HOST=1`.
+To run the native boot compilation directly on a host machine with `clang`,
+`ld.lld`, `liblz4`, `aarch64-linux-gnu-gcc`, and `capstone` installed instead
+of `boot/h700/Dockerfile`, set `BASEOS_NATIVE_HOST=1` (an existing
+`work/<target>/bootlogo.bmp` is reused; generating a missing bootlogo still
+uses Docker via `build/tools/make-bootlogo.sh`).
 
 ## Repository layout
 

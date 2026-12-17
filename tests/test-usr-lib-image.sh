@@ -14,7 +14,7 @@ docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 apk add -q build-base linux-headers file
 gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
 file /tmp/baseos-init | grep -q 'statically linked' || { echo "FAIL: baseos-init must be static"; exit 1; }
-grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' /repo/userspace/src/baseos-init.c \
+grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' /repo/userspace/src/init/mount.h \
 	|| { echo "FAIL: mount_usr_lib missing read-only squashfs mount flags"; exit 1; }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }

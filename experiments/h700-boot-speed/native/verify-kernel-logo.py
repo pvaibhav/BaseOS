@@ -6,7 +6,7 @@ import capstone as c
 import unicorn as u
 from unicorn import arm64_const as a
 ROOT=Path(__file__).resolve().parents[3]
-sys.path.insert(0,str(ROOT/'experiments/h700-boot-speed'))
+sys.path.insert(0,str(ROOT/'boot/h700/lib'))
 import fdt
 BASE=0xffffff8008080000
 HEAP=0xffff800050000000
@@ -260,7 +260,7 @@ def fnv(data):
 
 def validate_warm_status(directory,props,display,pixels):
  manifest=json.loads((directory/'manifest.json').read_text())
- contract_path=Path(__file__).with_name('display-handoff.json')
+ contract_path=ROOT/'boot/h700/native/display-handoff.json'
  contract=json.loads(contract_path.read_text());assert contract['version']==1
  policy=contract['models'][manifest['target']]
  assert policy['package_sha256']==manifest['package_sha256']

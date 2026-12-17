@@ -15,7 +15,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
     cc -std=c11 -static -O2 -Wall -Wextra -Werror -I /repo/userspace/src /repo/userspace/src/native-health.c -o /tmp/native-health
     rc=0; /tmp/native-health --check || rc=$?
     [ "$rc" -eq 3 ]
-    cc -static -Os -Wall -Wextra -Werror /proposed-baseos-init.c -o /tmp/baseos-init
+    cc -static -Os -Wall -Wextra -Werror -I /repo/userspace/src /proposed-baseos-init.c -o /tmp/baseos-init
     BASEOS_INIT_BIN=/tmp/baseos-init python3 /repo/tests/native-health-startup.py \
         --init /tmp/baseos-init --init-src /proposed-baseos-init.c --helper /tmp/native-health-test
     '

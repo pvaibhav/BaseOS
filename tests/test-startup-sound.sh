@@ -73,7 +73,7 @@ from pathlib import Path
 import sys
 root = Path(sys.argv[1])
 s = (root / 'userspace/src/baseos-init.c').read_text()
-cleanup = s[s.index('static void spawn_system_cleanup('):s.index('static void spawn_usr_lib_readahead(')]
+cleanup = s[s.index('static void spawn_system_cleanup('):s.index('static int run_sysinit(void)')]
 assert 'fork()' in cleanup
 assert '"/run/startup-sound.log"' in cleanup
 assert '"/usr/sbin/baseos-startup-sound"' in cleanup

@@ -36,7 +36,9 @@ print("configuration reader finds missing options")
 # The build, startup and the device check name the same file, and
 # the build uses the compressor the kernel check asks for.
 build = (ROOT / "build/scripts/build-image.sh").read_text()
-startup = (ROOT / "userspace/src/baseos-init.c").read_text()
+startup = "\n".join(
+    p.read_text() for p in (ROOT / "userspace/src/baseos-init.c", ROOT / "userspace/src/init/mount.h")
+)
 assert f"LIB_IMAGE={lib_image.IMAGE}\n" in build and "-comp lz4 -Xhc" in build
 assert 'python3 "$HERE/build/tools/lib_image.py" check "$TARGET"' in build
 assert f'#define USR_LIB_IMAGE "{lib_image.IMAGE}"\n' in startup

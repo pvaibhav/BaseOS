@@ -84,7 +84,7 @@ def main():
     parser.add_argument("--helper", type=Path, required=True)
     args = parser.parse_args()
     source = args.init_src.read_text()
-    sysinit = source[source.index("static int run_sysinit(void)"):source.index("/* --- Fast normal-boot frontend handoff")]
+    sysinit = source[source.index("static int run_sysinit(void)"):source.index("int main(")]
     assert sysinit.index("mali_kbase.ko") < sysinit.index("accept_native_boot_finish(health_pid, health_rd);")
     assert sysinit.index("/dev/mmcblk0p6") < sysinit.index("accept_native_boot_finish(health_pid, health_rd);")
     assert sysinit.index("accept_native_boot_finish(health_pid, health_rd);") < sysinit.index("maybe_expand_storage();")

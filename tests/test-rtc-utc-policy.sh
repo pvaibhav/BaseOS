@@ -44,7 +44,7 @@ if ! grep -q '"/sbin/hwclock", "-u", "-s"' "$HERE/userspace/src/baseos-init.c"; 
 	echo "baseos-init no longer sets the system clock from the RTC with -u -s" >&2
 	exit 1
 fi
-if grep -E 'hwclock.*("-l"|"--localtime")' "$HERE/userspace/src/baseos-init.c"; then
+if grep -E 'hwclock.*("-l"|"--localtime")' "$HERE/userspace/src/baseos-init.c" "$HERE/userspace/src/init"/*.h; then
 	echo "baseos-init invokes hwclock with localtime" >&2
 	exit 1
 fi
@@ -52,7 +52,7 @@ fi
 # The textbook alternative to -u is an adjtime file whose third line reads UTC,
 # and it is a trap here. This busybox is built with the FHS path, so it never
 # opens /etc/adjtime; the path it does read, /var/lib/hwclock/adjtime, is on the
-# tmpfs rcS mounts over /var and cannot survive a boot. A baked-in file would
+# tmpfs baseos-init mounts over /var and cannot survive a boot. A baked-in file would
 # look like the fix while changing nothing, so refuse one outright.
 baked="$(find "$HERE/userspace/overlay" -name adjtime 2>/dev/null || true)"
 if [ -n "$baked" ]; then

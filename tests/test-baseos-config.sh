@@ -308,7 +308,8 @@ services="$(line_of 'spawn_background_services(')"
 [ "$config" -lt "$audio" ] && [ "$audio" -lt "$services" ] || fail "audio configuration order"
 [ "$charger" -lt "$storage" ] && [ "$storage" -lt "$config" ] && [ "$config" -lt "$services" ] \
 	|| fail "boot ordering"
-! grep -Eq 'rename-hostname|rename_hostname|RENAMED|/bin/hostname|avahi-daemon' "$INIT_C" \
+! grep -Eq 'rename-hostname|rename_hostname|RENAMED|/bin/hostname|avahi-daemon' \
+	"$INIT_C" "$HERE/userspace/src/init"/*.h \
 	|| fail "obsolete hostname or mDNS boot path"
 
 echo "baseos-config tests passed"

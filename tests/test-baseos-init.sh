@@ -22,7 +22,7 @@ wifi_line="$(grep -n '8821cs.ko' "$HERE/userspace/overlay/usr/sbin/baseos-wifi-i
 [ -n "$bt_line" ] && [ -n "$wifi_line" ] && [ "$bt_line" -lt "$wifi_line" ] \
 	|| fail "baseos-wifi-init does not load rtl_btlpm.ko ahead of 8821cs.ko"
 
-# 3. Critical safety invariants in src/baseos-init.c:
+# 3. Critical safety invariants in userspace/src/baseos-init.c (+ init/*.h):
 #    - UTC hwclock (-u -s)
 #    - /dev/input non-zero mtime via utimensat
 #    - read-only /usr/lib squashfs mount with MS_RDONLY | MS_NODEV | MS_NOSUID
@@ -33,10 +33,11 @@ grep -q '"/sbin/hwclock", "-u", "-s"' "$INIT_C" \
 	|| fail "baseos-init.c missing UTC hwclock -u -s"
 grep -q 'utimensat(AT_FDCWD, "/dev/input"' "$INIT_C" \
 	|| fail "baseos-init.c missing /dev/input mtime fix"
-grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID' "$INIT_C" \
-	|| fail "baseos-init.c missing read-only squashfs mount for /usr/lib"
-grep -q '"/usr/sbin/frontend-session"' "$INIT_C" \
-	|| fail "baseos-init.c missing fallback to /usr/sbin/frontend-session"
+grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID' \
+	"$HERE/userspace/src/init/mount.h" \
+	|| fail "init/mount.h missing read-only squashfs mount for /usr/lib"
+grep -q '"/usr/sbin/frontend-session"' "$HERE/userspace/src/init/frontend.h" \
+	|| fail "init/frontend.h missing fallback to /usr/sbin/frontend-session"
 
 join_line="$(grep -n 'accept_native_boot_finish(health_pid, health_rd);' "$INIT_C" | head -1 | cut -d: -f1)"
 expand_line="$(grep -n 'maybe_expand_storage();' "$INIT_C" | tail -1 | cut -d: -f1)"

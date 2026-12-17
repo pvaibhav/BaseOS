@@ -24,7 +24,10 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$HERE"
 export LC_ALL=C
 
-for source in build/scripts/build-tools.sh userspace/src/*.c userspace/src/*.h; do
+{
+	printf '%s\n' build/scripts/build-tools.sh
+	find userspace/src -type f \( -name '*.c' -o -name '*.h' \) | sort
+} | while read -r source; do
 	[ -f "$source" ] || continue
 	printf '%s %s\n' "$source" "$(baseos_sha256_file "$source")"
 done | sort
