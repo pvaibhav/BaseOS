@@ -2,6 +2,7 @@
 
 TARGETS ?=
 TARGET ?= rg40xxv
+BUILD_TARGETS = $(if $(TARGETS),$(TARGETS),$(if $(filter command line,$(origin TARGET)),$(TARGET),))
 DISK ?=
 DEVICE ?=
 PASS ?= root
@@ -25,10 +26,10 @@ help: ## Show available targets
 	@printf "  FIRMWARE_DIR=/path/dir  Firmware directory for stockmod\n"
 
 fetch: ## Download and verify prepared vendor inputs (TARGETS=...)
-	./scripts/prepare/fetch-prepared.sh $(TARGETS)
+	./scripts/prepare/fetch-prepared.sh $(BUILD_TARGETS)
 
 build: ## Build release .img.zip and .bosupd artifacts (TARGETS=...)
-	./build/scripts/build-all.sh $(TARGETS)
+	./build/scripts/build-all.sh $(BUILD_TARGETS)
 
 tools: ## Build shared static aarch64 tools into work/tools
 	./build/scripts/build-tools.sh
@@ -56,7 +57,7 @@ vulkan: ## Build Mesa PanVK driver and Vulkan loader into work/vulkan
 
 stockmod: ## Prepare and build from local firmware directory (FIRMWARE_DIR=...)
 	@test -n "$(FIRMWARE_DIR)" || { echo "usage: make stockmod FIRMWARE_DIR=/path/to/firmware [TARGETS=...]"; exit 2; }
-	./build/scripts/build-stockmod.sh "$(FIRMWARE_DIR)" $(TARGETS)
+	./build/scripts/build-stockmod.sh "$(FIRMWARE_DIR)" $(BUILD_TARGETS)
 
 prepare: ## Prepare one target from a vendor .img (TARGET=... IMAGE=...)
 	@test -n "$(IMAGE)" || { echo "usage: make prepare TARGET=rg40xxv IMAGE=/path/to/vendor.img"; exit 2; }
