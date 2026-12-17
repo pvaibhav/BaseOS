@@ -73,7 +73,7 @@ TARGET=rg40xxv
 FIRMWARE=/path/to/RG40XXV-...-mod-....img
 
 ./scripts/prepare/prepare-stock.sh "$TARGET" "$FIRMWARE"
-./build/scripts/build-tools.sh                         # shared; rerun when src/ changes
+./build/scripts/build-tools.sh                         # shared; rerun when userspace/src/ changes
 ./build/scripts/build-rootfs.sh "$TARGET"
 ./tests/integration/test-boot-qemu.sh "$TARGET"
 ./build/scripts/build-image.sh "$TARGET"
@@ -126,9 +126,9 @@ constants. It then:
 - creates journalled ext4 filesystems that the 4.9 kernel can mount
 - creates the small FAT data partition that first boot expands
 
-Running `build-image.sh <target>` without `--native-release` builds a
-stock-loader image (useful for quick rootfs testing without the native-loader
-toolchain, though cards already running the fast native loader will reject a
+Running `build/scripts/build-image.sh <target>` without `--native-release` builds a
+stock-loader image (useful for quick rootfs testing without building the native
+loader, though cards already running the fast native loader will reject a
 `.bosupd` built without it).
 
 The build renders bootlogos per target at 480×640, 640×480, 720×480 or

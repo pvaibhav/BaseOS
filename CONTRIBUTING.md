@@ -81,11 +81,12 @@ work/<target>/baseos-<target>-<version>.img.zip   flash once
 work/<target>/baseos-<target>-<version>.bosupd    every update after that
 ```
 
-Both targets accept a target list. To work on one model:
+Both targets accept either `TARGET=<model>` or a space-separated `TARGETS="..."`
+list. To work on one model:
 
 ```sh
-make fetch TARGETS=rg40xxv
-make build TARGETS=rg40xxv
+make fetch TARGET=rg40xxv
+make build TARGET=rg40xxv
 make flash TARGET=rg40xxv DISK=diskN
 ```
 
@@ -95,11 +96,12 @@ packages them. It rebuilds the shared tools when a required binary is missing,
 or when `build/scripts/build-tools.sh` or a C or header file in `userspace/src/`
 changes.
 
-Each step also runs on its own (without the extra native-loader setup above):
+Each step also runs on its own:
 
 ```sh
 make tools
 make rootfs TARGET=rg40xxv
+make native TARGET=rg40xxv
 make image TARGET=rg40xxv
 make update TARGET=rg40xxv
 make test-image TARGET=rg40xxv

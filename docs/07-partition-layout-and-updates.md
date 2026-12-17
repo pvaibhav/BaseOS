@@ -167,7 +167,7 @@ rootfs before packaging.
 
 - `tests/test-gpt-slot.sh`: layout, slot arithmetic, flips and invalid geometry.
 - `tests/test-update-apply.sh`: selection, rejection, integrity and trial behavior.
-- `test-update-roundtrip.sh <target>`: real payload application to a copied image.
+- `tests/integration/test-update-roundtrip.sh <target>` (`make test-image TARGET=<target>`): real payload application to a copied image.
 
 Hardware validation covers RG40XX V slot switching, `/data` persistence and
 trial confirmation. Failed-trial rollback and Windows volume visibility need

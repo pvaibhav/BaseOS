@@ -170,14 +170,16 @@ modification time to 1 right after mounting `/dev`. See the
   inputs, verifying that only the intended bytes changed. It also derives the
   older v1.3.0 gzip-only hashes so existing cards can be recognized during
   migration. `build/scripts/build-rootfs.sh` copies these files into `/usr/share/baseos/boot-gzip/`.
-- `build/scripts/build-all.sh` runs `build/tools/make-bootlogo.sh <target>` before calling
-  `boot/h700/native/build-release.py` so the native loader's
-  embedded LZ4 default logo matches the `bootlogo.bmp` written to `p2`.
-  `build-release.py` compiles the fast native loader (`capsule.bin`,
-  `firmware.bin`, `image.bin`, `recovery-toc.bin`, `generation.bin`, and
-  `manifest`) for each model from its prepared inputs, with no device access
-  required.
-- `build-image.sh <target> --native-release <dir>` writes both the stock
+- `build/scripts/build-native-boot.sh <target>` (`make native TARGET=<target>`,
+  called automatically by `build/scripts/build-all.sh`) prepares the matched
+  gzip boot files, runs `build/tools/make-bootlogo.sh <target>` so the native
+  loader's embedded LZ4 default logo matches the `bootlogo.bmp` written to `p2`,
+  and runs `boot/h700/native/build-release.py` inside the pinned
+  `boot/h700/Dockerfile` container. `build-release.py` compiles the fast native
+  loader (`capsule.bin`, `firmware.bin`, `image.bin`, `recovery-toc.bin`,
+  `generation.bin`, and `manifest`) for each model from its prepared inputs,
+  with no device access required.
+- `build/scripts/build-image.sh <target> --native-release <dir>` writes both the stock
   fallback files and the native loader files onto fresh card images, and copies
   the native files into `/usr/share/baseos/native/` (plus
   `/etc/baseos/native-generation`) inside the root filesystem so `.bosupd`

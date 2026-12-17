@@ -40,7 +40,8 @@ stay mounted, so `/dev/mmcblk0p7` shows the new size immediately without a
 reread. Against a plain file, the ioctl fails with `ENOTTY` and is skipped, but
 the tool still rewrites the GPT. That is the offline test path.
 
-`test-expand-storage.sh` covers GPT growth and repeat runs on synthetic images.
+`tests/integration/test-expand-storage.sh` (run by `make test-docker`) covers GPT
+growth and repeat runs on synthetic images.
 See [hardware coverage](06-status-and-lessons.md) for device checks.
 
 ## 3. `expand-storage`: the first-boot orchestrator (`userspace/overlay/usr/sbin/expand-storage`)
