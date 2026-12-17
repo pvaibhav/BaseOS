@@ -6,15 +6,15 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
 apk add -q build-base linux-headers file
-gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/src/baseos-init.c
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
 file /tmp/baseos-init | grep -q 'statically linked' || { echo "FAIL: baseos-init must be static"; exit 1; }
-grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' /repo/src/baseos-init.c \
+grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' /repo/userspace/src/baseos-init.c \
 	|| { echo "FAIL: mount_usr_lib missing read-only squashfs mount flags"; exit 1; }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -56,7 +56,7 @@ grep -q 'the /usr/lib image did not mount' /tmp/ch/dev/kmsg || fail "failed moun
 echo 'ok: a failed mount is reported and startup continues'
 
 # Only static programs run before mount_usr_lib() in run_sysinit().
-awk '/static int run_sysinit\(void\)/{inside=1} /mount_usr_lib\(\);/{exit} inside' /repo/src/baseos-init.c \
+awk '/static int run_sysinit\(void\)/{inside=1} /mount_usr_lib\(\);/{exit} inside' /repo/userspace/src/baseos-init.c \
 	| grep -E 'execv\(|run_cmd_wait|spawn_detached' \
 	&& fail "external command launched before mount_usr_lib()" || true
 echo 'ok: only static baseos-init and static e2fsck run before the /usr/lib mount'

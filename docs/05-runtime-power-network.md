@@ -138,7 +138,7 @@ frontend does not wait for them. A USB DAC or headset that is connected in
 OTG host mode then shows up as an additional ALSA card after the built-in
 cards. See [USB adb and OTG](08-usb-adb-and-otg.md) for USB role selection.
 
-`build-usb-audio-modules.sh` builds the modules once for each distinct vendor
+`build/scripts/build-usb-audio-modules.sh` builds the modules once for each distinct vendor
 configuration, which is one build for these six targets. It then checks the
 modules against each target's own kernel. The check rejects:
 
@@ -161,7 +161,7 @@ and PortMaster ports). Both drive the vibration motor at full battery voltage
 with plain on/off control, which feels harsh and ignores rumble intensity.
 
 Each rootfs ships `h700_rumble_pwm.ko` (compiled alongside the audio module in
-`build-audio-module.sh` and loaded in the background by `baseos-init`). It wraps both
+`build/scripts/build-h700-modules.sh` and loaded in the background by `baseos-init`). It wraps both
 paths with a 50 Hz software PWM timer:
 
 - Boolean writes to `moto` are capped at `max_duty_pct` (default **60%**).
@@ -171,7 +171,7 @@ paths with a 50 Hz software PWM timer:
 
 Both `min_duty_pct` and `max_duty_pct` are standard module parameters (`0–100`)
 under `/sys/module/h700_rumble_pwm/parameters/`. `tests/test-rumble-pwm.py`
-checks the rumble logic, and `tools/audio_module.py` verifies the compiled
+checks the rumble logic, and `build/tools/audio_module.py` verifies the compiled
 module against each target's vendor kernel during the build.
 
 ## 4. Bluetooth audio

@@ -9,8 +9,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=../tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=../build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
@@ -22,10 +22,10 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-sys.path.insert(0, str(root / "tools"))
+sys.path.insert(0, str(root / "build/tools"))
 import device_profile
 
-source = (root / "src" / "fbsplash.c").read_text(encoding="utf-8")
+source = (root / "userspace/src" / "fbsplash.c").read_text(encoding="utf-8")
 match = re.search(r"return (rot == .*?) \? rot : 0;", source)
 if not match:
     raise SystemExit("fbsplash.c: cannot find the rotation whitelist")
@@ -44,7 +44,7 @@ EOF
 # The RG28XX is the reason this exists: a 480x640 panel held in landscape, so
 # 640x480 of layout turned 90 degrees counter-clockwise onto it.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/src":/src:ro -v "$HERE/assets":/assets:ro -v "$TMP":/out \
+  -v "$HERE/userspace/src":/src:ro -v "$HERE/userspace/assets":/assets:ro -v "$TMP":/out \
   alpine:3.20 sh -euc '
   apk add -q build-base linux-headers pkgconf freetype-dev freetype-static \
     zlib-static libpng-static bzip2-static brotli-static imagemagick

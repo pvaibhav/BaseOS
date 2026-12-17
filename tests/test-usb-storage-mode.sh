@@ -2,7 +2,7 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$HERE/overlay/usr/sbin/usb-storage-mode"
+SCRIPT="$HERE/userspace/overlay/usr/sbin/usb-storage-mode"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 

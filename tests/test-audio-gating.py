@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'src/h700-speaker-amp/h700_speaker_amp.c').read_text()
+source = (ROOT / 'kernel/modules/h700-speaker-amp/h700_speaker_amp.c').read_text()
 
 def function(name):
     start = source.index('static ', source.index(name) - 20)

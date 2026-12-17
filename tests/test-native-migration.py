@@ -21,7 +21,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "overlay/usr/sbin/baseos-boot-migrate"
+SCRIPT = REPO / "userspace/overlay/usr/sbin/baseos-boot-migrate"
 
 BOOT0_OFFSET, BOOT0_SIZE, DEBUG_OFFSET, BODY_OFFSET = 8192, 65536, 52, 512
 CAPSULE_SIZE, SECONDARY_SECTOR = 131072, 512

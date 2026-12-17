@@ -20,7 +20,7 @@ All 11 Anbernic H700 handhelds are supported:
 
 ## Startup time
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](assets/boot-times.svg)
+![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](docs/assets/boot-times.svg)
 
 Times include kernel loading but not frontend loading. In v1.6.0, BaseOS starts
 in 2.58 seconds on the RG SP and 2.61 seconds on the RG28XX. Power-on to Slot's
@@ -113,8 +113,8 @@ Build instructions and technical docs live in [CONTRIBUTING.md](CONTRIBUTING.md)
 ## License
 
 BaseOS's own scripts, userspace tools, and documentation are licensed under the
-[MIT License](LICENSE). Out-of-tree Linux kernel modules (`src/h700-*`) and
-U-Boot SPL integration code (`experiments/h700-boot-speed/spl/`) are licensed
+[MIT License](LICENSE). Out-of-tree Linux kernel modules (`kernel/modules/h700-*`) and
+U-Boot SPL integration code (`boot/h700/spl/`) are licensed
 under GPL-2.0.
 
 BaseOS releases also bundle third-party open-source software and stock firmware

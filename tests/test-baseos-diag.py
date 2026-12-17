@@ -23,7 +23,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "overlay/usr/sbin/baseos-diag"
+SCRIPT = REPO / "userspace/overlay/usr/sbin/baseos-diag"
 
 CAPSULE_SECTOR, CAPSULE_SIZE, SECONDARY_SECTOR = 16, 131072, 512
 BOOT0_SIZE = 65536

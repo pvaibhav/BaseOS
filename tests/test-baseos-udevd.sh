@@ -2,11 +2,11 @@
 # Offline unit tests for src/baseos-udevd.c inside Alpine aarch64 container.
 set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$HERE/src":/src:ro alpine:3.20 sh -euc '
+  -v "$HERE/userspace/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /tmp/baseos-udevd /src/baseos-udevd.c
 

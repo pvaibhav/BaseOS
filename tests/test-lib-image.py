@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "build/tools"))
 import lib_image
 
 # The configuration reader, on a stand-in kernel.
@@ -35,16 +35,16 @@ print("configuration reader finds missing options")
 
 # The build, startup and the device check name the same file, and
 # the build uses the compressor the kernel check asks for.
-build = (ROOT / "build-image.sh").read_text()
-startup = (ROOT / "src/baseos-init.c").read_text()
+build = (ROOT / "build/scripts/build-image.sh").read_text()
+startup = (ROOT / "userspace/src/baseos-init.c").read_text()
 assert f"LIB_IMAGE={lib_image.IMAGE}\n" in build and "-comp lz4 -Xhc" in build
-assert 'python3 "$HERE/tools/lib_image.py" check "$TARGET"' in build
+assert 'python3 "$HERE/build/tools/lib_image.py" check "$TARGET"' in build
 assert f'#define USR_LIB_IMAGE "{lib_image.IMAGE}"\n' in startup
 assert 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' in startup
-assert "/usr/lib squashfs ro" in (ROOT / "validate-on-device.sh").read_text()
+assert "/usr/lib squashfs ro" in (ROOT / "scripts/device/validate-on-device.sh").read_text()
 print("build, startup and device check agree on the image")
 
-catalog = json.loads((ROOT / "manifest/kernel-gzip.json").read_text())
+catalog = json.loads((ROOT / "build/manifest/kernel-gzip.json").read_text())
 for target in sys.argv[1:] or catalog["profiles"]:
     absent = lib_image.missing(lib_image.target_kernel(target))
     assert not absent, (target, absent)

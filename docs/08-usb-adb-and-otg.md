@@ -70,7 +70,7 @@ the same BaseOS security posture:
 - serves USB FunctionFS only, with no TCP 5555 listener (`adb tcpip` refuses
   cleanly without dropping the USB session).
 
-`build-rootfs.sh` installs `/usr/sbin/ewdbd`, `ewdb-*` tool symlinks in `/usr/bin`
+`build/scripts/build-rootfs.sh` installs `/usr/sbin/ewdbd`, `ewdb-*` tool symlinks in `/usr/bin`
 (`getprop`, `logcat`, `input`, `screencap`, `bugreportz`), and a per-target
 `/etc/ewdbd.conf` (persistently overridable at `/data/ewdb/ewdbd.conf`).
 `usb-gadget-adb` brings up loopback (`lo`) so `adb forward`/`reverse` TCP

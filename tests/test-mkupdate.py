@@ -60,7 +60,7 @@ class UpdatePackage(unittest.TestCase):
             handle.write(header)
             handle.write(slot.read_bytes())
         return subprocess.run(
-            [sys.executable, str(ROOT / "tools/mkupdate.py"), str(self.image),
+            [sys.executable, str(ROOT / "build/tools/mkupdate.py"), str(self.image),
              "rg40xxv", "9.1.2", "fixture", str(self.output)],
             capture_output=True, text=True,
         ), slot

@@ -7,13 +7,13 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 # Host-native: gptslot is plain C with no device dependency, so the host-arch
 # build exercises exactly the same logic as the aarch64 one.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/tools":/src:ro alpine:3.20 sh -euc '
+  -v "$HERE/userspace/src":/src:ro -v "$HERE/build/tools":/tools:ro alpine:3.20 sh -euc '
   apk add -q build-base python3
   gcc -static -O2 -I/src -o /usr/local/bin/gptslot /src/gptslot.c
 
@@ -117,7 +117,7 @@ PY
 
   echo "== mkgpt.py produces the 1.0 layout =="
   python3 /tmp/fixture.py /tmp/card.img "$TOTAL"
-  python3 /src/mkgpt.py /tmp/card.img "$TOTAL" "$SLOT" "$UDISK" > /tmp/mkgpt.out
+  python3 /tools/mkgpt.py /tmp/card.img "$TOTAL" "$SLOT" "$UDISK" > /tmp/mkgpt.out
   python3 /tmp/inspect.py /tmp/card.img > /tmp/layout.txt
   cat /tmp/layout.txt
 

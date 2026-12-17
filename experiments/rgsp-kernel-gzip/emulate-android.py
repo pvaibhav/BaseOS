@@ -1,4 +1,7 @@
-from emulate import *
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/emulation"))
+from uboot_emulate import *
 import hashlib
 for mode in ['original','gzip-without-patch','gzip-with-patch']:
  e=Emulator();u=e.u;images=B+0xe7348

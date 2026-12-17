@@ -6,7 +6,7 @@ Custom `bootlogo.bmp` artwork needs no runtime detection or setting.
 
 ## 1. Framebuffer renderer
 
-`src/fbsplash.c` builds a static renderer with this interface:
+`userspace/src/fbsplash.c` builds a static renderer with this interface:
 
 ```text
 fbsplash <progress 0-100>               full-screen static logo
@@ -35,17 +35,17 @@ files for offline checks.
 
 ## 2. Bootlogo generation
 
-`tools/make-bootlogo.sh <target>` generates `work/<target>/bootlogo.bmp` in the
+`build/tools/make-bootlogo.sh <target>` generates `work/<target>/bootlogo.bmp` in the
 target's vendor format, a 24-bit, uncompressed, bottom-up BMP at the device's
-resolution. `build-all.sh` generates this file before compiling the native
+resolution. `build/scripts/build-all.sh` generates this file before compiling the native
 loader (so the loader embeds an 8 KiB LZ4 copy matched by four high-entropy
-sectors on `p2`), and `build-image.sh` writes the same byte-identical BMP onto
+sectors on `p2`), and `build/scripts/build-image.sh` writes the same byte-identical BMP onto
 `p2` without changing the prepared boot prefix. Custom `bootlogo.bmp` artwork on
 `p2` misses the four-sector match and decodes from `p2` automatically.
 
 ### 2.1 Panel rotation
 
-`panel_rotation_ccw` in [devices.json](../devices.json) sets the render
+`panel_rotation_ccw` in [devices.json](../devices/devices.json) sets the render
 rotation: `90` for RG28XX and `0` for unrotated targets. The renderer supports
 `0`, `90`, `180` and `270` degrees.
 

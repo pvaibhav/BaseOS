@@ -82,7 +82,7 @@ GUIDs. BaseOS shifts them down one slot; it does not rename them.
   `work/<target>/source.json` records the source name and hash, the geometry,
   the prefix hash and the preserved-region hashes. The image starts from this
   prefix, and the build then regenerates both GPTs for the smaller target size
-  (see `tools/mkgpt.py` in [02](02-image-build-and-flash.md)).
+  (see `build/tools/mkgpt.py` in [02](02-image-build-and-flash.md)).
 - `bootdelay=0` is already set, so U-Boot has no key-press window to shorten.
 
 ### The env partition (p3) cmdline
@@ -162,7 +162,7 @@ rootfs slots and `UDISK`, with:
 
 The build keeps a journal and disables these optional features for
 compatibility with the vendor BSP kernel. Keep this feature mask aligned with
-`build-image.sh`. If you change it, test the resulting filesystem with the
+`build/scripts/build-image.sh`. If you change it, test the resulting filesystem with the
 target's vendor kernel.
 
 `/proc/config.gz` on the device confirms these kernel config points:
@@ -197,7 +197,7 @@ Bluetooth controller firmware lives at `/lib/firmware/rtlbt/` (`rtlbt_fw`,
 
 ## 5. Regenerating the GPT for a different image size
 
-`tools/mkgpt.py` reads the primary GPT from the copied `boot-prefix.img` and
+`build/tools/mkgpt.py` reads the primary GPT from the copied `boot-prefix.img` and
 then does the following:
 
 - keeps every partition's name, type GUID and unique GUID, and the p1–p5 start

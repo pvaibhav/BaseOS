@@ -11,11 +11,11 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "build/tools"))
 import fdt_edit
 import kernel_gzip as k
 
-source = (ROOT / "src/h700-late-usb/h700_late_usb.c").read_text()
+source = (ROOT / "kernel/modules/h700-late-usb/h700_late_usb.c").read_text()
 module = set(re.findall(r'"(allwinner,sunxi-[eo]hci\d)"', source))
 assert '#define HELD_BACK "late"' in source
 # The module must never be unloaded: the status values it hands out are its own.
@@ -46,7 +46,7 @@ for target in sys.argv[1:] or catalog["profiles"]:
     assert len(hosts) == 8 and all(status == b"okay\0" for path, status in hosts.items() if path not in late), target
     print(f"{target}: five host controllers held back, all known to the module; three left as the vendor set them")
 
-sdc1_source = (ROOT / "src/h700-late-usb/h700_late_sdc1.c").read_text()
+sdc1_source = (ROOT / "kernel/modules/h700-late-usb/h700_late_sdc1.c").read_text()
 assert '#define HELD_BACK "late"' in sdc1_source
 assert "module_exit" not in sdc1_source
 assert '"allwinner,sunxi-mmc-v4p1x"' in sdc1_source and '"sdc1"' in sdc1_source

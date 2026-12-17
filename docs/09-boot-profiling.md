@@ -2,7 +2,7 @@
 
 ## Build optimisation
 
-`build-rootfs.sh` runs `tools/strip_gpu_module.py` on the harvested GPU module.
+`build/scripts/build-rootfs.sh` runs `build/tools/strip_gpu_module.py` on the harvested GPU module.
 The helper removes debug data from a temporary copy. Before accepting the copy, it
 verifies allocated sections, module metadata/version CRCs, runtime symbols and
 relocations. It refuses signed modules. The original `stock-harvest.tar`

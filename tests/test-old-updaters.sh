@@ -7,8 +7,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 OLD="$(mktemp -d)"
 trap 'rm -rf "$OLD"' EXIT
 # b77c0be is the source of the per-card 1.5.0 root filesystems.
@@ -47,7 +47,7 @@ EOF
   gzip -c slot.img > rootfs.img.gz
   printf "format=baseos-update/1\ntarget=rg40xxv\nversion=1.5.1\nbuild=test\nslot-sectors=%s\nimage-size=%s\nimage-sha256=%s\nnative-generation=%s\n" \
     "$SLOT_SECTORS" "$SLOT_BYTES" "$sha" 89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567 > manifest
-  cp /repo/overlay/usr/sbin/baseos-update baseos-update
+  cp /repo/userspace/overlay/usr/sbin/baseos-update baseos-update
   tar -cf /tmp/payload.bosupd manifest rootfs.img.gz baseos-update
   cd /
 

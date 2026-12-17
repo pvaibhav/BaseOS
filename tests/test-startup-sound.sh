@@ -35,7 +35,7 @@ cat > "$TMP/bin/umount" <<'SH'
 printf 'umount %s\n' "$*" >> "$SOUND_TEST_LOG"
 SH
 chmod +x "$TMP/bin/"*
-helper="$ROOT/overlay/usr/sbin/baseos-startup-sound"
+helper="$ROOT/userspace/overlay/usr/sbin/baseos-startup-sound"
 printf '/dev/mmcblk0p7 %s vfat rw 0 0\n' "$TMP/tf1" > "$TMP/mounts"
 sh "$helper"
 [ ! -e "$TMP/log" ]
@@ -72,7 +72,7 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-s = (root / 'src/baseos-init.c').read_text()
+s = (root / 'userspace/src/baseos-init.c').read_text()
 cleanup = s[s.index('static void spawn_system_cleanup('):s.index('static void spawn_usr_lib_readahead(')]
 assert 'fork()' in cleanup
 assert '"/run/startup-sound.log"' in cleanup

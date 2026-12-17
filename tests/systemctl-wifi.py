@@ -7,7 +7,7 @@ import tempfile
 import threading
 import time
 
-SHIM = Path(__file__).resolve().parents[1] / 'overlay/usr/sbin/systemctl'
+SHIM = Path(__file__).resolve().parents[1] / 'userspace/overlay/usr/sbin/systemctl'
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     (root / 'pidof').write_text('#!/bin/sh\n[ -n "$SUPPLICANT_PID" ] || exit 1\nprintf "%s\\n" "$SUPPLICANT_PID"\n')

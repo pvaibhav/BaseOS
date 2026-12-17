@@ -97,9 +97,9 @@ to a different handheld updates the header automatically on its next boot.
 ## The stock fallback boot files
 
 Even on the stock fallback path, BaseOS trims several slow steps from the
-vendor boot files without changing the unpacked Linux kernel. `manifest/kernel-gzip.json`
+vendor boot files without changing the unpacked Linux kernel. `build/manifest/kernel-gzip.json`
 pins each model's original `boot0`, U-Boot package, and `boot` partition by
-SHA-256, and `tools/kernel_gzip.py` derives the exact modified files from those
+SHA-256, and `build/tools/kernel_gzip.py` derives the exact modified files from those
 pinned inputs:
 
 | Where | Change | Effect |
@@ -165,13 +165,13 @@ modification time to 1 right after mounting `/dev`. See the
 
 ## Build contract
 
-- `tools/kernel_gzip.py` derives the stock fallback boot files (`boot-package.bin`,
+- `build/tools/kernel_gzip.py` derives the stock fallback boot files (`boot-package.bin`,
   `boot.img`, and the quiet `boot0` header change) from each model's prepared
   inputs, verifying that only the intended bytes changed. It also derives the
   older v1.3.0 gzip-only hashes so existing cards can be recognized during
-  migration. `build-rootfs.sh` copies these files into `/usr/share/baseos/boot-gzip/`.
-- `build-all.sh` runs `tools/make-bootlogo.sh <target>` before calling
-  `experiments/h700-boot-speed/native/build-release.py` so the native loader's
+  migration. `build/scripts/build-rootfs.sh` copies these files into `/usr/share/baseos/boot-gzip/`.
+- `build/scripts/build-all.sh` runs `build/tools/make-bootlogo.sh <target>` before calling
+  `boot/h700/native/build-release.py` so the native loader's
   embedded LZ4 default logo matches the `bootlogo.bmp` written to `p2`.
   `build-release.py` compiles the fast native loader (`capsule.bin`,
   `firmware.bin`, `image.bin`, `recovery-toc.bin`, `generation.bin`, and

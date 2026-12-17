@@ -8,13 +8,13 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro \
-  -v "$HERE/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
-  -v "$HERE/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/userspace/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
+  -v "$HERE/userspace/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -euc '
   apk add -q python3 e2fsprogs-extra
   python3 /repo/tests/test-mkupdate.py

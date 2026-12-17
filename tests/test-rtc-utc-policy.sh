@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # pin the direction statically rather than waiting to spot it on a screen.
 #
 # Comments discuss hwclock and its flags; strip them so only code is judged.
-calls="$(grep -rn "hwclock" "$HERE/overlay" | sed 's/#.*//' | grep "hwclock" || true)"
+calls="$(grep -rn "hwclock" "$HERE/userspace/overlay" | sed 's/#.*//' | grep "hwclock" || true)"
 
 if [ -z "$calls" ]; then
 	echo "no hwclock invocation in the overlay: the clock is never taken from the RTC" >&2
@@ -40,11 +40,11 @@ fi
 # baseos-init must still be the place the system clock is taken from the RTC.
 # Dropping the line would leave the clock to whatever hctosys managed, which is
 # the same class of silent breakage this test exists to catch.
-if ! grep -q '"/sbin/hwclock", "-u", "-s"' "$HERE/src/baseos-init.c"; then
+if ! grep -q '"/sbin/hwclock", "-u", "-s"' "$HERE/userspace/src/baseos-init.c"; then
 	echo "baseos-init no longer sets the system clock from the RTC with -u -s" >&2
 	exit 1
 fi
-if grep -E 'hwclock.*("-l"|"--localtime")' "$HERE/src/baseos-init.c"; then
+if grep -E 'hwclock.*("-l"|"--localtime")' "$HERE/userspace/src/baseos-init.c"; then
 	echo "baseos-init invokes hwclock with localtime" >&2
 	exit 1
 fi
@@ -54,7 +54,7 @@ fi
 # opens /etc/adjtime; the path it does read, /var/lib/hwclock/adjtime, is on the
 # tmpfs rcS mounts over /var and cannot survive a boot. A baked-in file would
 # look like the fix while changing nothing, so refuse one outright.
-baked="$(find "$HERE/overlay" -name adjtime 2>/dev/null || true)"
+baked="$(find "$HERE/userspace/overlay" -name adjtime 2>/dev/null || true)"
 if [ -n "$baked" ]; then
 	echo "overlay bakes an adjtime file, which this busybox never reads:" >&2
 	printf '%s\n' "$baked" >&2

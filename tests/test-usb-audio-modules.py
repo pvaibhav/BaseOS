@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'build/tools'))
 import usb_audio_modules as usb
 
 VERMAGIC = '4.9.170 SMP preempt mod_unload modversions aarch64'
@@ -259,12 +259,12 @@ class UsbAudioModuleTests(unittest.TestCase):
     def test_changed_tool_is_a_cache_miss(self):
         self.built()
         usb.verify('test', self.output)
-        tool = usb.ROOT / 'build-usb-audio-modules.sh'
+        tool = usb.ROOT / 'build/scripts/build-usb-audio-modules.sh'
         tool.write_text(tool.read_text() + '\n# changed\n')
         self.assertFalse(usb.current('test', self.output))
 
     def test_init_loads_modules_in_background_in_dependency_order(self):
-        init_src = (ROOT / 'src/baseos-init.c').read_text()
+        init_src = (ROOT / 'userspace/src/baseos-init.c').read_text()
         block = re.search(r'if \(is_regular_file\("/lib/modules/snd-usb-audio\.ko"\)\)(.*?)\n    \}', init_src, re.S)
         self.assertIsNotNone(block)
         self.assertIn('fork()', block.group(1))

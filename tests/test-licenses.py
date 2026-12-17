@@ -20,7 +20,7 @@ REPO_LICENSES = [
     "licenses/bzip2/LICENSE",
     "licenses/brotli/LICENSE",
     "licenses/expat/COPYING",
-    "assets/OFL.txt",
+    "userspace/assets/OFL.txt",
 ]
 
 TOOL_LICENSES = [
@@ -119,19 +119,19 @@ def check_repo() -> None:
     assert "(LICENSE)" in readme, "README.md missing link to LICENSE"
     assert "(THIRD-PARTY-LICENSES.md)" in readme, "README.md missing link to THIRD-PARTY-LICENSES.md"
 
-    # Every out-of-tree kernel module in src/h700-* must declare GPL-2.0.
-    modules = sorted((ROOT / "src").glob("h700-*/*.c"))
-    assert modules, "expected out-of-tree kernel module sources in src/h700-*"
+    # Every out-of-tree kernel module in kernel/modules/h700-* must declare GPL-2.0.
+    modules = sorted((ROOT / "kernel/modules").glob("h700-*/*.c"))
+    assert modules, "expected out-of-tree kernel module sources in kernel/modules/h700-*"
     for mod in modules:
         src = mod.read_text(encoding="utf-8")
         assert "SPDX-License-Identifier: GPL-2.0" in src, f"{mod} missing GPL-2.0 SPDX header"
         assert 'MODULE_LICENSE("GPL")' in src, f"{mod} missing MODULE_LICENSE(\"GPL\")"
 
-    build_tools = (ROOT / "build-tools.sh").read_text(encoding="utf-8")
+    build_tools = (ROOT / "build/scripts/build-tools.sh").read_text(encoding="utf-8")
     for lic in TOOL_LICENSES:
         assert lic in build_tools, f"build-tools.sh does not handle {lic}"
 
-    build_rootfs = (ROOT / "build-rootfs.sh").read_text(encoding="utf-8")
+    build_rootfs = (ROOT / "build/scripts/build-rootfs.sh").read_text(encoding="utf-8")
     for lic in ROOTFS_LICENSES:
         assert lic in build_rootfs, f"build-rootfs.sh does not assert {lic}"
 

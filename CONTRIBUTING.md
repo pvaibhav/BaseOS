@@ -24,7 +24,7 @@ Pre-releases are built from `main`.
   `xcode-select --install` if `git` and `python3` are not already installed).
   Standard build steps run inside unprivileged containers, so the Mac needs no
   sudo and no loop mounts.
-- No vendor firmware. `./fetch-prepared.sh` downloads the prepared inputs for
+- No vendor firmware. `make fetch` downloads the prepared inputs for
   every model as one bundle, instead of a 12 GB vendor image per model. You
   need a vendor image only to add a model or to move a model to a new vendor
   release.
@@ -34,15 +34,14 @@ natively on Apple Silicon and under emulation on Intel Macs. Preparation, image
 assembly, boot logo generation and the QEMU smoke tests use the Mac's own
 architecture, so they are never emulated.
 
-### Extra setup for full release builds (`./build-all.sh`)
+### Extra setup for full release builds (`make build`)
 
-The individual build scripts (`build-tools.sh`, `build-rootfs.sh`,
-`test-boot-qemu.sh`, `build-image.sh`, `build-update.sh`, `build-stockmod.sh`)
-need only Docker or OrbStack, and build images that start through the stock
-bootloader.
+The individual build targets (`make tools`, `make rootfs`, `make test-image`,
+`make image`, `make update`, `make stockmod`) need only Docker or OrbStack, and
+build images that start through the stock bootloader.
 
-`./build-all.sh` also compiles the fast native boot loader for each model. That
-step is not containerized yet, so running `./build-all.sh` currently needs these
+`make build` also compiles the fast native boot loader for each model (`boot/h700/`).
+That step is not containerized yet, so running `make build` currently needs these
 extra pieces on your Mac:
 
 1. **`clang` and `ld.lld`** to compile and link the small bare-metal ARM loader
@@ -54,13 +53,13 @@ extra pieces on your Mac:
    loader.
 3. **Python 3.12 with `capstone` and `unicorn`** (macOS's default Python 3.9 is
    too old for the loader scripts, and the build pulls in both packages from
-   `experiments/rgsp-kernel-gzip/requirements.txt`). Install them in a virtual
+   `tests/emulation/requirements.txt`). Install them in a virtual
    environment and point `BASEOS_NATIVE_PYTHON` at it before running
-   `./build-all.sh`:
+   `make build`:
 
    ```sh
    python3.12 -m venv .venv
-   .venv/bin/python -m pip install -r experiments/rgsp-kernel-gzip/requirements.txt
+   .venv/bin/python -m pip install -r tests/emulation/requirements.txt
    export BASEOS_NATIVE_PYTHON="$PWD/.venv/bin/python"
    ```
 
@@ -89,11 +88,24 @@ extra pieces on your Mac:
    '
    ```
 
+## Repository layout
+
+- `Makefile`: top-level build, prepare, flash, and test commands (`make help`).
+- `boot/h700/`: fast native bootloader, capsule, U-Boot SPL integration, and contracts.
+- `kernel/modules/`: GPL-2.0 out-of-tree H700 kernel modules (`h700-*`).
+- `userspace/`: MIT device C tools (`src/`), rootfs overlay (`overlay/`), and device assets (`assets/`).
+- `graphics/vulkan/`: Mesa PanVK and Khronos Vulkan-Loader build.
+- `devices/devices.json`: supported H700 device profiles.
+- `build/`: host build scripts (`scripts/`), Python/shell helpers (`tools/`), and manifests (`manifest/`).
+- `scripts/`: vendor preparation (`prepare/`) and flashing/on-device validation (`device/`).
+- `tests/`: tiered test runner (`run.sh`), host/Docker suites, `integration/`, and `emulation/`.
+- `docs/`, `licenses/`, `experiments/`: current documentation, third-party licenses, and non-production research.
+
 ## Building
 
 ```sh
-./fetch-prepared.sh
-./build-all.sh
+make fetch
+make build
 ```
 
 For every model, this produces the two files a release publishes:
@@ -103,36 +115,37 @@ work/<target>/baseos-<target>-<version>.img.zip   flash once
 work/<target>/baseos-<target>-<version>.bosupd    every update after that
 ```
 
-Both scripts accept a list of targets. To work on one model:
+Both targets accept a target list. To work on one model:
 
 ```sh
-./fetch-prepared.sh rg40xxv
-./build-all.sh rg40xxv
-./flash-card.sh rg40xxv diskN
+make fetch TARGETS=rg40xxv
+make build TARGETS=rg40xxv
+make flash TARGET=rg40xxv DISK=diskN
 ```
 
-`build-all.sh` builds the root filesystem, runs a QEMU smoke test of it, builds
+`make build` builds the root filesystem, runs a QEMU smoke test of it, builds
 the fast native boot loader, assembles the card image and update file, and
 packages them. It rebuilds the shared tools when a required binary is missing,
-or when `build-tools.sh` or a C or header file in `src/` or `tools/` changes.
+or when `build/scripts/build-tools.sh` or a C or header file in `userspace/src/`
+changes.
 
 Each step also runs on its own (without the extra native-loader setup above):
 
 ```sh
-./build-tools.sh
-./build-rootfs.sh rg40xxv
-./test-boot-qemu.sh rg40xxv
-./build-image.sh rg40xxv
-./build-update.sh rg40xxv
+make tools
+make rootfs TARGET=rg40xxv
+make image TARGET=rg40xxv
+make update TARGET=rg40xxv
+make test-image TARGET=rg40xxv
 ```
 
-Running `build-image.sh` without `--native-release` produces an image that boots
+Running `make image` (without `--native-release`) produces an image that boots
 through the stock bootloader. Note that a card already running a fast-loader
 release will reject a `.bosupd` update built without the native loader; use
-`./build-all.sh <target>` to build an update for an existing fast-loader card.
+`make build TARGETS=<target>` to build an update for an existing fast-loader card.
 
 The version number comes from the `VERSION` file at the top of the repository.
-`build-rootfs.sh` writes it, with the output of `git describe`, into
+`build/scripts/build-rootfs.sh` writes it, with the output of `git describe`, into
 `/etc/baseos-release` and `/etc/os-release` on the device.
 
 ### Targets
@@ -151,7 +164,7 @@ The version number comes from the `VERSION` file at the top of the repository.
 | Anbernic RG CubeXX | `rgcubexx` |
 | Anbernic RG SP | `rgsp` |
 
-Each target's settings are in `devices.json`. `panel_rotation_ccw` is how far
+Each target's settings are in `devices/devices.json`. `panel_rotation_ccw` is how far
 the boot logo is turned so that it shows upright on a panel mounted sideways.
 It is `90` on the RG28XX, whose 480×640 panel is held in landscape, and `0` on
 every other model. The vendor's own boot logo decides the value, so read
@@ -160,75 +173,22 @@ it.
 
 ## Testing
 
-Run the tests that cover the files you changed. These run on the Mac:
+Use `make test*` or `./tests/run.sh <tier>` to run tests by prerequisite:
 
 ```sh
-./test-prepare-stock.sh
-./test-expand-storage.sh
-python3 tests/test-verify-harvest.py
-python3 tests/test-prepared-cache.py
-python3 tests/test-audio-gating.py
-python3 tests/test-rumble-pwm.py
-python3 tests/test-audio-module.py
-python3 tests/test-usb-audio-modules.py
-python3 tests/test-strip-gpu-module.py
-python3 tests/test-mkupdate.py
-python3 tests/test-native-migration.py
-python3 tests/test-baseos-diag.py
-python3 tests/test-licenses.py
-./tests/test-baseos-config.sh
-./tests/test-h700-speaker-amp-load.sh
-./tests/test-baseos-mdns.sh
-./tests/test-baseos-diag.sh
-./tests/test-boot-splash-policy.sh
-./tests/test-frontend-session.sh
-./tests/test-boot-migration.sh
-./tests/test-dram-train.sh
-./tests/test-baseos-udevd.sh
-./tests/test-panel-refresh.sh
-./tests/test-native-health.sh
-./tests/test-old-updaters.sh
-./tests/test-startup-sound.sh
-./tests/test-root-mount.sh
-./tests/test-usr-lib-image.sh
-./tests/test-input-dir-time.sh
-./tests/test-wifi-init.sh
-./tests/test-systemctl-wifi.sh
-./tests/test-poweroff-policy.sh
-./tests/test-axp-off.sh
-./tests/test-splash-rotation.sh
-./tests/test-baseos-ntp.sh
-./tests/test-timedatectl.sh
-./tests/test-rtc-utc-policy.sh
-./tests/test-gpt-slot.sh
-./tests/test-update-apply.sh
-./tests/test-boot-menu-held.sh
-./tests/test-usb-gadget-adb.sh
-./tests/test-usb-storage-mode.sh
-./tests/test-power-intent.sh
-```
-
-These need the prepared inputs for every model, so run `./fetch-prepared.sh`
-with no targets first:
-
-```sh
-python3 tests/test-kernel-gzip.py
-python3 tests/test-late-usb.py
-python3 tests/test-lib-image.py
-```
-
-These need a build of the target:
-
-```sh
-./test-boot-qemu.sh rg40xxv          # after build-rootfs.sh
-./test-update-roundtrip.sh rg40xxv   # after build-image.sh and build-update.sh
+make test                              # fast host-only tests (no Docker or prepared inputs)
+make test-docker                       # Docker-backed offline regression and integration tests
+make test-prepared                     # tests requiring prepared inputs (run make fetch first)
+make test-all                          # host + docker + prepared
+make test-emulation                    # Unicorn/Capstone bootloader emulation tests
+make test-image TARGET=rg40xxv         # QEMU boot + update roundtrip (after make build/image)
 ```
 
 To check a flashed device over Wi-Fi SSH or USB adb:
 
 ```sh
-./validate-on-device.sh rg40xxv DEVICE_IP [ROOT_PASSWORD]
-./validate-on-device.sh rg40xxv adb:DEVICE_SERIAL
+make validate TARGET=rg40xxv DEVICE=DEVICE_IP [PASS=ROOT_PASSWORD]
+make validate TARGET=rg40xxv DEVICE=adb:DEVICE_SERIAL
 ```
 
 Over SSH, turn on Wi-Fi in your frontend's settings first (the root password
@@ -257,9 +217,9 @@ holds the first two. Git holds each target's `source.json`, which records the
 size and SHA-256 of the other two:
 
 ```
-manifest/prepared/<target>.json   each target's source.json
-manifest/prepared/bundle.sha256   SHA-256 of the published bundle
-manifest/prepared/bundle.url      where the bundle is published
+build/manifest/prepared/<target>.json   each target's source.json
+build/manifest/prepared/bundle.sha256   SHA-256 of the published bundle
+build/manifest/prepared/bundle.url      where the bundle is published
 ```
 
 `fetch-prepared.sh` checks the download against `bundle.sha256`.
@@ -316,12 +276,12 @@ Adding a model and taking a new vendor firmware are the only tasks that need a
 vendor `.img`, and only the person doing them needs it, once.
 
 ```sh
-# First add the model to devices.json: id, model, stockmod_prefix,
+# First add the model to devices/devices.json: id, model, stockmod_prefix,
 # model_string, bootlogo_width, bootlogo_height, panel_rotation_ccw.
-./prepare-stock.sh rgsp /path/to/RGSP-....img
-./verify-target.sh rgsp
-./cache-pack.sh
-./build-all.sh rgsp && ./validate-on-device.sh rgsp DEVICE_IP
+make prepare TARGET=rgsp IMAGE=/path/to/RGSP-....img
+make verify TARGET=rgsp
+make cache-pack
+make build TARGETS=rgsp && make validate TARGET=rgsp DEVICE=DEVICE_IP
 ```
 
 `stockmod_prefix` matches vendor files named `<MODEL>-...`. Set the optional
@@ -337,11 +297,11 @@ Each target's committed `source.json` pins one vendor firmware. A new Anbernic
 release changes nothing until you take it for that target:
 
 ```sh
-./prepare-stock.sh rg40xxv /path/to/RG40XXV-<new>.img
-git diff manifest/prepared/rg40xxv.json    # exactly what changed
-./verify-target.sh rg40xxv
-./cache-pack.sh
-./build-all.sh rg40xxv && ./validate-on-device.sh rg40xxv DEVICE_IP
+make prepare TARGET=rg40xxv IMAGE=/path/to/RG40XXV-<new>.img
+git diff build/manifest/prepared/rg40xxv.json    # exactly what changed
+make verify TARGET=rg40xxv
+make cache-pack
+make build TARGETS=rg40xxv && make validate TARGET=rg40xxv DEVICE=DEVICE_IP
 ```
 
 Review that diff. It shows every change to the partition geometry, the file
@@ -359,24 +319,24 @@ visible error:
 
 The last check matters most. If a new kernel's exports have changed, the
 harvested modules fail to load, and the device ends up with no GPU or no Wi-Fi
-and nothing else to show why. `tools/kernel_abi.py` reads the export table
+and nothing else to show why. `build/tools/kernel_abi.py` reads the export table
 straight from the vendor `Image`, which comes without a `vmlinux` or
 `Module.symvers`. Its docstring explains how. It can also check one target's
 modules against another target's kernel:
 
 ```sh
-python3 tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
+python3 build/tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
 ```
 
 To prepare and build from a firmware image in one step, without the bundle:
 
 ```sh
-./build-stockmod.sh /path/to/firmware rg40xxv
+make stockmod FIRMWARE_DIR=/path/to/firmware TARGETS=rg40xxv
 ```
 
 ## Kernel modules
 
-`build-rootfs.sh` runs `build-audio-module.sh <target>`, which compiles BaseOS's
+`build/scripts/build-rootfs.sh` runs `build/scripts/build-h700-modules.sh <target>`, which compiles BaseOS's
 custom kernel modules for the target's exact vendor kernel: `h700_speaker_amp.ko`
 (speaker and headphone pop repair), `h700_rumble_pwm.ko` (smoother software PWM
 rumble), `h700_panel_refresh.ko` (live LCD panel refresh-rate control),
@@ -387,21 +347,21 @@ symbol versions recovered from the vendor kernel. It keeps its own cache, apart
 from `work/tools`, and rebuilds when the module sources, build inputs or
 reviewed profile change.
 
-`src/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
+`kernel/modules/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
 symbol offsets for each target. Before updating it for a new firmware, check the
 codec, GPIO and ASoC layouts. A matching release string or exported-symbol CRC
 is not enough on its own. See
 [audio behavior and validation](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair)
 and [rumble](docs/05-runtime-power-network.md#rumble-software-pwm).
 
-`build-rootfs.sh` also runs `build-usb-audio-modules.sh <target>`. For vendor
+`build/scripts/build-rootfs.sh` also runs `build/scripts/build-usb-audio-modules.sh <target>`. For vendor
 kernels without the USB audio driver it builds `snd-usb-audio` and its helper
 modules with the same compiler and kernel source, and checks them against the
 target's recovered symbol versions. Targets with the same vendor configuration
 share one build under `work/usb-audio-build/`. See
 [USB audio](docs/05-runtime-power-network.md#usb-audio).
 
-`build-rootfs.sh` also calls `build-vulkan.sh` to build the PanVK Vulkan driver
+`build/scripts/build-rootfs.sh` also calls `build/scripts/build-vulkan.sh` to build the PanVK Vulkan driver
 and loader once into `work/vulkan/` (reused across all targets). See
 [Vulkan](docs/13-vulkan.md).
 

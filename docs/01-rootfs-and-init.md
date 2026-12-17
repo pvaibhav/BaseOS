@@ -7,9 +7,9 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 
 ## 1. Build inputs
 
-`build-rootfs.sh` combines:
+`build/scripts/build-rootfs.sh` combines:
 
-- Static BusyBox and tools that `build-tools.sh` builds: GNU Bash (`/bin/bash`,
+- Static BusyBox and tools that `build/scripts/build-tools.sh` builds: GNU Bash (`/bin/bash`,
   while `/bin/sh` stays BusyBox `ash`), Dropbear, SFTP server, curl with CA
   certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
   `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-init`, `baseos-regs`,
@@ -18,17 +18,17 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
   `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
   `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
   and the PanVK Vulkan driver.
-- Vendor userspace that `manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
+- Vendor userspace that `build/manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
   ALSA, wireless services, Bluetooth/BlueALSA/D-Bus, timezone data and modules.
 - ARMHF compatibility libraries and loader, including stock fbdev Mali and
   SDL2 under `/usr/lib32`. The rootfs needs these whether or not the target has
   radios.
-- `overlay/`, copied last, plus generated device identity and runtime symlinks.
+- `userspace/overlay/`, copied last, plus generated device identity and runtime symlinks.
 
 Preparation dereferences harvest paths inside the extracted vendor root and
 normalizes the archive. List sonames in the allowlist. If you change the
 required paths, prepare the affected targets again and refresh the cache.
-`tools/verify_harvest.py` rejects incomplete archives during build, pack and
+`build/tools/verify_harvest.py` rejects incomplete archives during build, pack and
 restore.
 
 The rootfs build checks the AArch64 dependency closure and the ARMHF
@@ -36,7 +36,7 @@ loader/libc that `rtk_hciattach` requires. Other ARMHF applications still need
 their own compatibility validation. `baseos-udevd` populates `/run/udev/data`
 for input `event*`/`js*` devices and rebroadcasts `libudev` multicast hotplug
 events (group 2) without shipping `systemd-udevd`. `baseos-init` links `/dev/fd` to
-`/proc/self/fd` and `build-rootfs.sh` marks `libc.so.6` executable for
+`/proc/self/fd` and `build/scripts/build-rootfs.sh` marks `libc.so.6` executable for
 PortMaster compatibility. The build strips debug data from the GPU module with
 ABI checks, and keeps ARMHF libraries as harvested. See
 [boot performance](09-boot-profiling.md) and
@@ -66,8 +66,8 @@ mounts; see [power handling](05-runtime-power-network.md).
 
 ### The `/usr/lib` image
 
-`build-image.sh` packs `/usr/lib` into the squashfs file
-`/usr/share/baseos/usr-lib.sqfs` and leaves the directory empty. `manifest/usr-lib.sort`
+`build/scripts/build-image.sh` packs `/usr/lib` into the squashfs file
+`/usr/share/baseos/usr-lib.sqfs` and leaves the directory empty. `build/manifest/usr-lib.sort`
 packs early kernel modules and frontend startup libraries contiguously at byte 0
 (higher priorities first) ahead of cold libraries and firmware. `baseos-init` mounts
 the file read-only over `/usr/lib` through a loop device right after handling
@@ -102,9 +102,9 @@ The image has these consequences.
   `frontend-session` does not confirm an update on such a boot, so the third
   failed boot flips back to the previous slot.
 
-The build guards against that case twice. `tools/lib_image.py` reads each
+The build guards against that case twice. `build/tools/lib_image.py` reads each
 target's kernel configuration and refuses a kernel without the loop driver or
-LZ4 squashfs built in. `build-image.sh` unpacks the image again and compares
+LZ4 squashfs built in. `build/scripts/build-image.sh` unpacks the image again and compares
 every name, mode, owner, link and content with the directory before it
 empties the directory.
 
@@ -234,7 +234,7 @@ generated files in `/run`. See
 
 `/etc/baseos-release` includes the exact target, frontend family, model string,
 panel rotation, version and build. The `dmenu.bin` model-string stub supports
-frontends that detect hardware through the vendor path. `devices.json` holds
+frontends that detect hardware through the vendor path. `devices/devices.json` holds
 the device profiles.
 
 ## 6. Frontend PortMaster OS contract

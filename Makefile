@@ -1,0 +1,93 @@
+.DEFAULT_GOAL := help
+
+TARGETS ?=
+TARGET ?= rg40xxv
+DISK ?=
+DEVICE ?=
+PASS ?= root
+IMAGE ?=
+FIRMWARE_DIR ?=
+STAMP ?=
+
+.PHONY: help fetch build tools rootfs image update modules usb-audio vulkan \
+        stockmod prepare verify cache-pack flash validate \
+        test test-host test-docker test-prepared test-emulation test-image test-all
+
+help: ## Show available targets
+	@printf "BaseOS build, prepare, device, and test targets:\n\n"
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / { printf "  make %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@printf "\nCommon variables:\n"
+	@printf "  TARGET=rg40xxv          Single device target (default: rg40xxv)\n"
+	@printf "  TARGETS=\"rg40xxv rgsp\"  One or more targets (default: all)\n"
+	@printf "  DISK=diskN              macOS SD card disk for flash\n"
+	@printf "  DEVICE=ip|adb:serial    Device address for validate\n"
+	@printf "  IMAGE=/path/to.img      Stock/StockMod image for prepare\n"
+	@printf "  FIRMWARE_DIR=/path/dir  Firmware directory for stockmod\n"
+
+fetch: ## Download and verify prepared vendor inputs (TARGETS=...)
+	./scripts/prepare/fetch-prepared.sh $(TARGETS)
+
+build: ## Build release .img.zip and .bosupd artifacts (TARGETS=...)
+	./build/scripts/build-all.sh $(TARGETS)
+
+tools: ## Build shared static aarch64 tools into work/tools
+	./build/scripts/build-tools.sh
+
+rootfs: ## Build rootfs archive for TARGET
+	./build/scripts/build-rootfs.sh $(TARGET)
+
+image: ## Compose flashable SD image for TARGET (stock bootloader)
+	./build/scripts/build-image.sh $(TARGET)
+
+update: ## Package .bosupd update payload for TARGET
+	./build/scripts/build-update.sh $(TARGET)
+
+modules: ## Build out-of-tree H700 kernel modules for TARGET
+	./build/scripts/build-h700-modules.sh $(TARGET)
+
+usb-audio: ## Build USB audio modules for TARGET if needed
+	./build/scripts/build-usb-audio-modules.sh $(TARGET)
+
+vulkan: ## Build Mesa PanVK driver and Vulkan loader into work/vulkan
+	./build/scripts/build-vulkan.sh
+
+stockmod: ## Prepare and build from local firmware directory (FIRMWARE_DIR=...)
+	@test -n "$(FIRMWARE_DIR)" || { echo "usage: make stockmod FIRMWARE_DIR=/path/to/firmware [TARGETS=...]"; exit 2; }
+	./build/scripts/build-stockmod.sh "$(FIRMWARE_DIR)" $(TARGETS)
+
+prepare: ## Prepare one target from a vendor .img (TARGET=... IMAGE=...)
+	@test -n "$(IMAGE)" || { echo "usage: make prepare TARGET=rg40xxv IMAGE=/path/to/vendor.img"; exit 2; }
+	./scripts/prepare/prepare-stock.sh "$(TARGET)" "$(IMAGE)"
+
+verify: ## Gate prepared inputs for TARGET against vendor assumptions
+	./scripts/prepare/verify-target.sh "$(TARGET)"
+
+cache-pack: ## Pack prepared inputs for all models into a release bundle
+	./scripts/prepare/cache-pack.sh $(STAMP)
+
+flash: ## Flash built image for TARGET to SD card (DISK=diskN)
+	./scripts/device/flash-card.sh "$(TARGET)" $(DISK)
+
+validate: ## Validate a booted device over SSH or adb (TARGET=... DEVICE=...)
+	@test -n "$(DEVICE)" || { echo "usage: make validate TARGET=rg40xxv DEVICE=<ip|adb:serial> [PASS=root]"; exit 2; }
+	./scripts/device/validate-on-device.sh "$(TARGET)" "$(DEVICE)" "$(PASS)"
+
+test: test-host ## Run fast host-only tests (no Docker or prepared inputs)
+
+test-host: ## Run host-only unit and policy tests
+	./tests/run.sh host
+
+test-docker: ## Run Docker-backed offline regression and integration tests
+	./tests/run.sh docker
+
+test-prepared: ## Run tests requiring prepared inputs (make fetch first)
+	./tests/run.sh prepared
+
+test-emulation: ## Run Unicorn/Capstone bootloader emulation tests
+	./tests/run.sh emulation
+
+test-image: ## Run QEMU boot and update roundtrip tests for TARGET
+	./tests/run.sh image "$(TARGET)"
+
+test-all: ## Run host, docker, and prepared test tiers
+	./tests/run.sh host docker prepared

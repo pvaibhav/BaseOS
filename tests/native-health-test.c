@@ -43,7 +43,7 @@ static void observed_fence(void);
 #define clock_gettime modeled_clock
 #define nanosleep modeled_sleep
 #define NATIVE_HEALTH_FENCE() observed_fence()
-#include "../src/native-health.c"
+#include "../userspace/src/native-health.c"
 #undef main
 #undef open
 #undef close

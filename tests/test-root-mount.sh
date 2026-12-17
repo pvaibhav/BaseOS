@@ -6,14 +6,14 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
 apk add -q build-base linux-headers busybox-static
-gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/src/baseos-init.c
-! grep -q 'remount,rw' /repo/src/baseos-init.c || { echo "FAIL: baseos-init remounts root rw" >&2; exit 1; }
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
+! grep -q 'remount,rw' /repo/userspace/src/baseos-init.c || { echo "FAIL: baseos-init remounts root rw" >&2; exit 1; }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 setup_chroot() {
@@ -87,7 +87,7 @@ TEST
 TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP" 2>/dev/null || :; rm -rf "$TMP"' EXIT HUP INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
-awk '/## 1\. FHS skeleton/{copy=1; next} /## 2\. BusyBox/{copy=0} copy' "$HERE/build-rootfs.sh" > "$TMP/fhs-skeleton"
+awk '/## 1\. FHS skeleton/{copy=1; next} /## 2\. BusyBox/{copy=0} copy' "$HERE/build/scripts/build-rootfs.sh" > "$TMP/fhs-skeleton"
 grep -q 'mkdir -p' "$TMP/fhs-skeleton" || fail "build-rootfs.sh FHS skeleton block not found"
 R="$TMP/rootfs"
 mkdir -p "$R"

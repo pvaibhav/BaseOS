@@ -23,7 +23,7 @@ run_timedatectl() {
 	BASEOS_NTP_HELPER="$TMP/ntp-helper" \
 	BASEOS_NTP_LOG="$TMP/ntp.log" \
 	BASEOS_NTP_TEST_EVENTS="$TMP/ntp-events" \
-		sh "$HERE/overlay/usr/bin/timedatectl" "$@"
+		sh "$HERE/userspace/overlay/usr/bin/timedatectl" "$@"
 }
 
 [ "$(run_timedatectl show -p Timezone --value)" = "Etc/UTC" ]

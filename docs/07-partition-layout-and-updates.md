@@ -57,9 +57,9 @@ image-sha256=<sha256 of decompressed rootfs image>
 native-generation=<64-hex-char SHA-256, present on native-loader builds>
 ```
 
-The rootfs bytes come from the image that `build-image.sh` builds. The manifest
+The rootfs bytes come from the image that `build/scripts/build-image.sh` builds. The manifest
 hash checks the integrity of the decompressed image. Payloads are not signed.
-`build-all.sh` also prints download-file checksums for the release page.
+`build/scripts/build-all.sh` also prints download-file checksums for the release page.
 
 `native-generation` ties a rootfs build to the exact fast native boot loader it
 carries (stored in `/etc/baseos/native-generation` and
@@ -157,8 +157,8 @@ loss during the primary GPT write can still leave inconsistent metadata.
 ## 6. Build and validation
 
 ```sh
-./build-image.sh rg40xxv
-./build-update.sh rg40xxv
+./build/scripts/build-image.sh rg40xxv
+./build/scripts/build-update.sh rg40xxv
 ```
 
 The payload filename uses `VERSION`, and the build identity comes from

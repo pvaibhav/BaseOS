@@ -5,15 +5,15 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "$(uname -s)" != Linux ]; then
 	# macOS has no flock; use the same BusyBox shell/applets as the image.
-	. "$HERE/tools/docker-platform.sh"
+	. "$HERE/build/tools/docker-platform.sh"
 	exec docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 		-v "$HERE:/src:ro" alpine:3.20 sh /src/tests/test-baseos-mdns.sh
 fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
-HELPER="$HERE/overlay/usr/sbin/baseos-mdns"
-DHCP="$HERE/overlay/usr/share/udhcpc/default.script"
+HELPER="$HERE/userspace/overlay/usr/sbin/baseos-mdns"
+DHCP="$HERE/userspace/overlay/usr/share/udhcpc/default.script"
 export MDNS_TEST_DIR="$TMP"
 export BASEOS_MDNS_CONFIG="$TMP/baseos.conf"
 export BASEOS_MDNS_LOCK_FILE="$TMP/mdns.lock"

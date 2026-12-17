@@ -6,18 +6,18 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
 apk add -q build-base linux-headers
-gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/src/baseos-init.c
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/userspace/src/baseos-init.c
 
 # It must run once /dev is mounted and before GPU, updater, or background services.
-line=$(grep -n 'utimensat(AT_FDCWD, "/dev/input"' /repo/src/baseos-init.c | head -1 | cut -d: -f1)
-mounted=$(grep -n 'mount("dev", "/dev", "devtmpfs"' /repo/src/baseos-init.c | head -1 | cut -d: -f1)
-first_program=$(grep -n 'mali_kbase\.ko' /repo/src/baseos-init.c | head -1 | cut -d: -f1)
+line=$(grep -n 'utimensat(AT_FDCWD, "/dev/input"' /repo/userspace/src/baseos-init.c | head -1 | cut -d: -f1)
+mounted=$(grep -n 'mount("dev", "/dev", "devtmpfs"' /repo/userspace/src/baseos-init.c | head -1 | cut -d: -f1)
+first_program=$(grep -n 'mali_kbase\.ko' /repo/userspace/src/baseos-init.c | head -1 | cut -d: -f1)
 [ -n "$line" ] && [ -n "$mounted" ] && [ -n "$first_program" ] \
 	&& [ "$mounted" -lt "$line" ] && [ "$line" -lt "$first_program" ] \
 	|| { echo "FAIL: /dev/input time is set at line $line, outside $mounted..$first_program"; exit 1; }

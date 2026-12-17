@@ -26,7 +26,7 @@ printf '0\n'     > "$SYSFS/reset"
 printf 'ACTIVE=1\nSTATE=stock\nREFRESH_MHZ=57732\n' > "$SYSFS/info"
 
 export BASEOS_PANEL_SYSFS="$SYSFS"
-CLI="$HERE/overlay/usr/sbin/baseos-refresh"
+CLI="$HERE/userspace/overlay/usr/sbin/baseos-refresh"
 
 [ "$("$CLI" get)" = "57.732" ]
 [ "$("$CLI" get --mhz)" = "57732" ]
