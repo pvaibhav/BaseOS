@@ -43,15 +43,25 @@ file_size() {
   esac
 }
 
-# Cache each Dockerfile stage separately for the host and handheld CPUs.
+# Cache images by CPU and the files used to build them.
 baseos_image() (
   stage="$1"
   platform="${2:-$BASEOS_DOCKER_PLATFORM_HOST}"
   . "$HERE/build/tools/common.sh"
-  hash="$(baseos_sha256_file "$HERE/build/docker/Dockerfile")"
+  set --
+  case "$stage" in
+    h700-boot) context="$HERE/bootloader" ;;
+    tests) context="$HERE/tests" ;;
+    *) context="$HERE/build/docker"; set -- --target "$stage" ;;
+  esac
+  if [ "$stage" = tests ]; then
+    hash="$(cat "$context/Dockerfile" "$context/emulation/requirements.txt" | baseos_sha256_stdin)"
+  else
+    hash="$(baseos_sha256_file "$context/Dockerfile")"
+  fi
   image="baseos-$stage:${platform#linux/}-$hash"
   if ! docker image inspect "$image" >/dev/null 2>&1; then
-    docker build --platform "$platform" --target "$stage" -t "$image" "$HERE/build/docker" >&2 || exit 1
+    docker build --platform "$platform" "$@" -t "$image" "$context" >&2 || exit 1
   fi
   printf '%s\n' "$image"
 )

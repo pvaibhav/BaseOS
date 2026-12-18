@@ -30,10 +30,11 @@ run_one() {
 }
 
 run_suite() {
-	if [ -z "${suite_image:-}" ]; then
-		suite_image="$(docker build -q --platform "$BASEOS_DOCKER_PLATFORM_HOST" "$HERE/tests")" || return 1
-	fi
-	docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+	suite_image="$(baseos_image tests)" || return 1
+	# Read private checkouts as their owner without bypassing permission tests as root.
+	user="$(id -u):$(id -g)"
+	case "$user" in 0:*) user=nobody ;; esac
+	docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" --user "$user" \
 		-v "$HERE":/repo:ro "$suite_image" sh -c '
 		failed=0
 		for test do

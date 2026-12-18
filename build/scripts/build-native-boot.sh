@@ -41,15 +41,8 @@ baseos_python "$HERE/build/tools/kernel_gzip.py" prepare \
 # clean builds embed the exact same BMP that build-image.sh writes onto p2.
 "$HERE/build/tools/make-bootlogo.sh" "$TARGET"
 
+IMAGE="$(baseos_image h700-boot)"
 rm -rf "$HERE/work/$TARGET/native-release"
-
-# Tag the container image by its Dockerfile hash so different checkouts never
-# collide on a mutable image tag.
-TAG="$(baseos_sha256_file "$HERE/bootloader/Dockerfile" | cut -c1-12)"
-IMAGE="baseos-h700-boot:$TAG"
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-	docker build --platform "$BASEOS_DOCKER_PLATFORM_HOST" -t "$IMAGE" "$HERE/bootloader"
-fi
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 	-v "$HERE":/repo:ro -v "$HERE/work":/repo/work \
