@@ -11,14 +11,13 @@ Usage: build-release.py TARGET OUT
 OUT/release/ holds what goes on the card: capsule.bin (sectors 16..271),
 firmware.bin (p4 + 40 MiB), image.bin (p4 + 48 MiB), recovery-toc.bin (sector
 32800), generation.bin (raw 32 bytes) and manifest (shell assignments).
-Needs clang, the rustup ld.lld, capstone and the running baseos-h700-mainline
-container for the SPL.
+Use build/scripts/build-native-boot.sh to run this with the toolchain in
+bootloader/Dockerfile.
 """
 import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -30,7 +29,6 @@ sys.path.insert(0, str(HERE.parent / "lib"))
 sys.path.insert(0, str(HERE))
 import prepared_inputs  # noqa: E402
 from toolchain import load_module  # noqa: E402
-CONTAINER = "baseos-h700-mainline"
 ARCHIVE = ROOT / "work/h700-loader/mainline/u-boot-v2026.10.tar.gz"
 CAPSULE_SECTOR, TOC_SECTOR, TOC_BYTES = 16, 32800, 1310720
 FIRMWARE_OFFSET, IMAGE_OFFSET, PARTITION_END = 40 << 20, 48 << 20, 64 << 20
@@ -74,29 +72,7 @@ def spl(target, inv, native, parent):
     builder.PARENT = parent.resolve()
     output = parent / "spl"
     package = ROOT / "work" / target / "boot-gzip/boot-package.bin"
-    if shutil.which("aarch64-linux-gnu-gcc"):
-        builder.main(output, inv / "boot0.bin", True, package, False, native, raw_capsule=True)
-        return output
-    remote = "/tmp/baseos-release-spl-" + target
-    original = subprocess.run
-    state = {"copied": False}
-
-    def run(command, **kwargs):
-        if isinstance(command, list) and command[:3] == ["docker", "exec", CONTAINER]:
-            if not state["copied"]:
-                original(["docker", "exec", CONTAINER, "rm", "-rf", remote], check=True)
-                original(["docker", "cp", str(output), CONTAINER + ":" + remote], check=True)
-                state["copied"] = True
-            command = [arg.replace("/work/" + output.name, remote) if isinstance(arg, str) else arg for arg in command]
-            result = original(command, **kwargs)
-            if "/bin/sh" in command:
-                original(["docker", "cp", CONTAINER + ":" + remote + "/.", str(output)], check=True)
-            return result
-        return original(command, **kwargs)
-
-    builder.subprocess.run = run
     builder.main(output, inv / "boot0.bin", True, package, False, native, raw_capsule=True)
-    original(["docker", "exec", CONTAINER, "rm", "-rf", remote], check=True)
     return output
 
 
@@ -105,6 +81,8 @@ def main():
         raise SystemExit(__doc__)
     target, out = sys.argv[1], Path(sys.argv[2]).resolve()
     if len(sys.argv) == 3:
+        if not shutil.which("aarch64-linux-gnu-gcc"):
+            raise SystemExit("missing AArch64 cross compiler. Run build/scripts/build-native-boot.sh " + target)
         assert not out.exists(), "use a fresh output directory"
         out.mkdir(parents=True)
         inv = inventory(target, out / "inventory")

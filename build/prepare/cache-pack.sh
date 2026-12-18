@@ -39,7 +39,7 @@ PREPARED="$HERE/build/manifest/prepared"
 OUT_DIR="$HERE/work/prepared"
 NAME="baseos-prepared-$STAMP.tar.zst"
 TAG="prepared-$STAMP"
-TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
+TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
 
 SKIP_VERIFY="${BASEOS_SKIP_VERIFY:-0}"
 
@@ -54,11 +54,11 @@ for target in $TARGETS; do
     }
   done
   if [ "$SKIP_VERIFY" = 1 ]; then
-    python3 "$HERE/build/tools/source_manifest.py" verify "$work/source.json" "$target"
+    baseos_python "$HERE/build/tools/source_manifest.py" verify "$work/source.json" "$target"
   else
     "$HERE/build/prepare/verify-target.sh" "$target"
   fi
-  python3 "$HERE/build/tools/verify_harvest.py" "$work/stock-harvest.tar" \
+  baseos_python "$HERE/build/tools/verify_harvest.py" "$work/stock-harvest.tar" \
     "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target"
 done
 

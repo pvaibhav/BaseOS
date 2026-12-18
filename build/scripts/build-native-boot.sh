@@ -13,7 +13,11 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+PYTHON=baseos_python
+if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
+	PYTHON="${BASEOS_NATIVE_PYTHON:-python3}"
+fi
+"$PYTHON" "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 
 # Ensure the pinned upstream U-Boot v2026.10 archive is cached locally.
 UBOOT_DIR="$HERE/work/h700-loader/mainline"
@@ -35,7 +39,7 @@ fi
 
 # Prepare the matched gzip kernel/U-Boot inputs so `make native` works standalone
 # after `make fetch` without requiring `make rootfs` first.
-python3 "$HERE/build/tools/kernel_gzip.py" prepare \
+"$PYTHON" "$HERE/build/tools/kernel_gzip.py" prepare \
 	"$TARGET" "$HERE/work/$TARGET/boot-prefix.img" "$HERE/work/$TARGET/boot-gzip"
 
 # Generate the target default bootlogo before native firmware compilation so
@@ -49,8 +53,7 @@ OUT="$HERE/work/$TARGET/native-release"
 rm -rf "$OUT"
 
 if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
-	"${BASEOS_NATIVE_PYTHON:-python3}" "$HERE/bootloader/native/build-release.py" "$TARGET" "$OUT"
-	exit 0
+	exec "$PYTHON" "$HERE/bootloader/native/build-release.py" "$TARGET" "$OUT"
 fi
 
 # Tag the container image by its Dockerfile hash so different checkouts never
@@ -62,7 +65,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-	-v "$HERE":/repo \
+	-v "$HERE":/repo:ro -v "$HERE/work":/repo/work \
 	-w /repo \
 	"$IMAGE" \
 	python3 /repo/bootloader/native/build-release.py "$TARGET" "/repo/work/$TARGET/native-release"

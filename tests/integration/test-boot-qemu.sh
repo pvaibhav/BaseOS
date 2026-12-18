@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 WORK="$HERE/work/$TARGET"
 [ -f "$WORK/rootfs.tar" ] || { echo "missing $WORK/rootfs.tar (run build-rootfs.sh $TARGET)"; exit 1; }
 

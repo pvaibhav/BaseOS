@@ -64,6 +64,7 @@ run_host() {
 		tests/test-baseos-ntp.sh \
 		tests/test-boot-menu-held.sh \
 		tests/test-boot-splash-policy.sh \
+		tests/test-build-id.sh \
 		tests/test-dram-train.sh \
 		tests/test-h700-speaker-amp-load.sh \
 		tests/test-panel-refresh.sh \

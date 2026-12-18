@@ -20,39 +20,39 @@ Pre-releases are built from `main`.
 
 ## What you need
 
-- A Mac with Docker or OrbStack running (and Xcode Command Line Tools via
-  `xcode-select --install` if `git` and `python3` are not already installed).
-  Standard build steps run inside unprivileged containers, so the Mac needs no
-  sudo and no loop mounts.
-- No vendor firmware. `make fetch` downloads the prepared inputs for
-  every model as one bundle, instead of a 12 GB vendor image per model. You
-  need a vendor image only to add a model or to move a model to a new vendor
-  release.
+On macOS, install and start OrbStack. You can also use another Docker engine
+that runs Linux containers. Download and extract the BaseOS source ZIP or use
+an existing checkout. The release scripts use macOS utilities and the
+`docker` command. They need no Xcode Command Line Tools, Homebrew, host
+Python, or handheld. The build records `unknown` for the Git revision when
+Git or repository metadata is unavailable.
 
-Steps that build or run device programs use `linux/arm64` containers, which run
-natively on Apple Silicon and under emulation on Intel Macs. Preparation, image
-assembly, boot logo generation and the QEMU smoke tests use the Mac's own
-architecture, so they are never emulated.
+The first build needs internet access for container images, packages, and
+source archives. The prepared bundle contains the vendor inputs for all
+models. You need a vendor image only to add a model or change its firmware.
 
-### Native boot loader builds (`make build` / `make native`)
+Device programs build in `linux/arm64` containers. They run natively on Apple
+Silicon and under emulation on Intel Macs. Python helpers, image assembly,
+boot logo generation, the bootloader toolchain, and QEMU use the Mac's CPU
+architecture.
 
-The individual build targets (`make tools`, `make rootfs`, `make test-image`,
-`make image`, `make update`, `make stockmod`) need only Docker or OrbStack, and
-build images that start through the stock bootloader.
+### Native boot loader builds
 
-`make build` (and `make native TARGET=<target>`) also compiles the fast native
-boot loader, capsule, and U-Boot v2026.10 SPL (`bootloader/`). This runs inside
-a pinned container built automatically from `bootloader/Dockerfile`, and
-`build/scripts/build-native-boot.sh` downloads and verifies the pinned U-Boot
-v2026.10 archive into `work/h700-loader/mainline/` on first use. No manual
-`clang`, `ld.lld`, `liblz4`, Python venv, or persistent container setup is
-needed on the Mac.
+After fetching the inputs, run this command to build just the fast boot files.
 
-To run the native boot compilation directly on a host machine with `clang`,
-`ld.lld`, `liblz4`, `aarch64-linux-gnu-gcc`, and `capstone` installed instead
-of `bootloader/Dockerfile`, set `BASEOS_NATIVE_HOST=1` (an existing
-`work/<target>/bootlogo.bmp` is reused; generating a missing bootlogo still
-uses Docker via `build/tools/make-bootlogo.sh`).
+```sh
+./build/scripts/build-native-boot.sh rg40xxv
+```
+
+The script verifies the U-Boot v2026.10 archive in
+`work/h700-loader/mainline/` and downloads it if missing. It builds the
+toolchain image from `bootloader/Dockerfile` on first use. The loader, capsule,
+and U-Boot SPL compile in one disposable container. Find the release files
+in `work/rg40xxv/native-release/release/`. The full build includes this step.
+
+For local toolchain development, `BASEOS_NATIVE_HOST=1` selects host Python,
+Clang, LLD, liblz4, Capstone, and the AArch64 GCC cross toolchain. This mode
+reuses an existing boot logo. Generating a missing logo still requires Docker.
 
 ## Repository layout
 
@@ -67,20 +67,24 @@ uses Docker via `build/tools/make-bootlogo.sh`).
 
 ## Building
 
+From the source directory, fetch the inputs and build one model.
+
 ```sh
-make fetch
-make build
+./build/prepare/fetch-prepared.sh rg40xxv
+./build/scripts/build-all.sh rg40xxv
 ```
 
-For every model, this produces the two files a release publishes:
+Pass more model IDs separated by spaces, or omit the IDs in both commands
+to build all models. Each model produces the two files a release publishes:
 
 ```
 work/<target>/baseos-<target>-<version>.img.zip   flash once
 work/<target>/baseos-<target>-<version>.bosupd    every update after that
 ```
 
-Both targets accept either `TARGET=<model>` or a space-separated `TARGETS="..."`
-list. To work on one model:
+If you already have `make`, the equivalent targets accept `TARGET=<model>`
+or a space-separated `TARGETS="..."` list. Flashing a card also requires
+host Python.
 
 ```sh
 make fetch TARGET=rg40xxv
@@ -139,7 +143,14 @@ it.
 
 ## Testing
 
-Use `make test*` or `./tests/run.sh <tier>` to run tests by prerequisite:
+Run `./tests/integration/test-orbstack-build.sh rg40xxv` to build a release
+with only macOS utilities and OrbStack on `PATH`. The test reuses local
+caches and replaces the target's release files under `work/` with builds
+that record `unknown` as the Git revision. Run it in a fresh source directory
+to test first-time downloads and keep existing builds intact.
+
+The separate test runner uses host Python. Choose a tier with `make test*`
+or `./tests/run.sh <tier>`.
 
 ```sh
 make test                              # fast host-only tests (no Docker or prepared inputs)

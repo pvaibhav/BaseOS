@@ -16,7 +16,7 @@ IMAGE="$WORK/baseos-$TARGET.img"
 [ -f "$IMAGE" ] || { echo "missing $IMAGE (run build-image.sh $TARGET)" >&2; exit 1; }
 
 BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
-BASEOS_BUILD="$(git -C "$HERE" describe --always --dirty 2>/dev/null || echo unknown)"
+BASEOS_BUILD="$(baseos_build_id)"
 OUT="$WORK/baseos-$TARGET-$BASEOS_VERSION.bosupd"
 
 # Read filesystem metadata with the same ext4 tools used to compose the image.

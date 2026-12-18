@@ -10,7 +10,7 @@ TARGET="${1:?usage: $0 <target> </path/to/stockmod.img>}"
 IMAGE="${2:?usage: $0 <target> </path/to/stockmod.img>}"
 [ "$#" -eq 2 ] || { echo "usage: $0 <target> </path/to/stockmod.img>" >&2; exit 2; }
 
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 [ -f "$IMAGE" ] || { echo "firmware image not found: $IMAGE" >&2; exit 1; }
 case "$IMAGE" in *.[iI][mM][gG]) ;; *) echo "firmware input must be an extracted .img: $IMAGE" >&2; exit 1 ;; esac
 

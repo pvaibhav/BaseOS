@@ -17,10 +17,12 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 # shellcheck source=build/tools/common.sh
 . "$HERE/build/tools/common.sh"
 TARGETS="$*"
-[ -n "$TARGETS" ] || TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
+[ -n "$TARGETS" ] || TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
 
 VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
 [ -n "$VERSION" ] || { echo "VERSION is empty" >&2; exit 1; }
@@ -29,11 +31,11 @@ command -v zip >/dev/null 2>&1 || { echo "zip is required to package images" >&2
 # Validate every target and its inputs up front, so a typo or a missing restore
 # is not discovered forty minutes into a ten-model build.
 for target in $TARGETS; do
-  python3 "$HERE/build/tools/device_profile.py" shell "$target" >/dev/null
+  baseos_python "$HERE/build/tools/device_profile.py" shell "$target" >/dev/null
   work="$HERE/work/$target"
   for artifact in source.json boot-prefix.img stock-harvest.tar; do
     [ -f "$work/$artifact" ] || {
-      echo "missing $work/$artifact — run make fetch TARGETS=$target" >&2
+      echo "missing $work/$artifact. Run ./build/prepare/fetch-prepared.sh $target" >&2
       exit 1
     }
   done

@@ -16,6 +16,24 @@ case "$(uname -m)" in
     ;;
 esac
 
+# USB audio preparation returns an absolute build directory to the host.
+baseos_python() {
+  mkdir -p "$HERE/work"
+  docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+    -v "$HERE":"$HERE":ro -v "$HERE/work":"$HERE/work" -w "$HERE" \
+    python:3.12-slim python3 -B "$@"
+}
+
+baseos_build_id() {
+  # macOS ships a git stub that prompts to install Command Line Tools.
+  if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ] &&
+      ! xcode-select -p >/dev/null 2>&1; then
+    echo unknown
+    return
+  fi
+  git -C "$HERE" describe --always --dirty 2>/dev/null || echo unknown
+}
+
 # Portable file size in bytes. BSD/macOS stat spells this -f %z and GNU/Linux
 # -c %s; GNU stat's -f means filesystem, so the two cannot share one form.
 file_size() {
