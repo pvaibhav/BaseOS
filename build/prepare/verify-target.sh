@@ -26,7 +26,7 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 
 WORK="$HERE/work/$TARGET"
 [ -f "$WORK/source.json" ] || {
@@ -37,17 +37,18 @@ WORK="$HERE/work/$TARGET"
 echo "=== verify $TARGET ==="
 
 echo "--- 1. prepared artifacts and recorded layout"
-python3 "$HERE/build/tools/source_manifest.py" verify "$WORK/source.json" "$TARGET"
-eval "$(python3 "$HERE/build/tools/source_manifest.py" shell "$WORK/source.json" "$TARGET")"
+baseos_python "$HERE/build/tools/source_manifest.py" verify "$WORK/source.json" "$TARGET"
+SOURCE_SHELL="$(baseos_python "$HERE/build/tools/source_manifest.py" shell "$WORK/source.json" "$TARGET")"
+eval "$SOURCE_SHELL"
 
 echo "--- 2/3. p1 is an empty ext4, p3 still defers to the GPT"
 # Host-native: dd, debugfs and grep only, no device code runs here.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$WORK":/work:ro \
   -e P1_START="$SOURCE_P1_START" -e P1_SECTORS="$SOURCE_P1_SECTORS" \
   -e P3_START="$SOURCE_P3_START" -e P3_SECTORS="$SOURCE_P3_SECTORS" \
-  alpine:3.20 sh -euc '
-  apk add -q e2fsprogs-extra
+  "$container_image" sh -euc '
 
   dd if=/work/boot-prefix.img of=/tmp/p1.img bs=512 \
      skip="$P1_START" count="$P1_SECTORS" status=none
@@ -74,7 +75,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 '
 
 echo "--- 4. vendor kernel still satisfies the harvested modules"
-python3 "$HERE/build/tools/kernel_abi.py" check "$TARGET"
+baseos_python "$HERE/build/tools/kernel_abi.py" check "$TARGET"
 
 echo
 echo "=== $TARGET OK ==="

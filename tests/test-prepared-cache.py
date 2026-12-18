@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -23,6 +24,7 @@ class PreparedCacheTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.prepared = self.root / "build/manifest/prepared"
         self.prepared.mkdir(parents=True)
+        shutil.copytree(REPO / "build/docker", self.root / "build/docker")
         (self.root / "build/tools").mkdir(parents=True)
         (self.root / "build/prepare").mkdir(parents=True)
         for filename in ("cache-pack.sh", "fetch-prepared.sh"):
@@ -51,13 +53,23 @@ class PreparedCacheTests(unittest.TestCase):
         # Isolate transport/compression; all source and harvest verification is real.
         self.executable(self.bin / "docker", """#!/bin/sh
 set -eu
-touch "$TEST_ROOT/docker-called"
+[ "$1" = image ] && exit 0
+[ "$1" = run ] || exit 1
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = python3 ]; then
+        shift
+        exec "$TEST_PYTHON" "$@"
+    fi
+    shift
+done
+touch "$TEST_ROOT/archive-called"
 cp "$TEST_ROOT/payload/boot-prefix.img" "$TEST_WORK/boot-prefix.img"
 cp "$TEST_ROOT/payload/stock-harvest.tar" "$TEST_WORK/stock-harvest.tar"
 """)
         self.executable(self.root / "build/prepare/verify-target.sh", "#!/bin/sh\nexit 0\n")
+        self.executable(self.bin / "python3", "#!/bin/sh\nexit 127\n")
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
-                        TEST_ROOT=str(self.root), TEST_WORK=str(self.work))
+                        TEST_PYTHON=sys.executable, TEST_ROOT=str(self.root), TEST_WORK=str(self.work))
 
     @staticmethod
     def executable(path, content):
@@ -94,7 +106,7 @@ cp "$TEST_ROOT/payload/stock-harvest.tar" "$TEST_WORK/stock-harvest.tar"
         result = self.run_script("build/prepare/fetch-prepared.sh", self.target)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("up to date:", result.stdout)
-        self.assertFalse((self.root / "docker-called").exists())
+        self.assertFalse((self.root / "archive-called").exists())
 
     def test_matching_hashes_cannot_hide_incomplete_harvest(self):
         self.make_payload(complete=False)
@@ -102,7 +114,7 @@ cp "$TEST_ROOT/payload/stock-harvest.tar" "$TEST_WORK/stock-harvest.tar"
         result = self.run_script("build/prepare/fetch-prepared.sh", "--from", str(self.bundle), self.target)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("up to date:", result.stdout)
-        self.assertTrue((self.root / "docker-called").exists())
+        self.assertTrue((self.root / "archive-called").exists())
         self.assertIn("missing required paths", result.stdout)
         self.assertIn("libmali.so.0", result.stdout)
 
@@ -122,7 +134,7 @@ cp "$TEST_ROOT/payload/stock-harvest.tar" "$TEST_WORK/stock-harvest.tar"
                 result = self.run_script("build/prepare/cache-pack.sh", "20260914", BASEOS_SKIP_VERIFY=skip)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("missing required paths", result.stdout)
-                self.assertFalse((self.root / "docker-called").exists())
+                self.assertFalse((self.root / "archive-called").exists())
 
 
 if __name__ == "__main__":

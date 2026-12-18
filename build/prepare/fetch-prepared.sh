@@ -39,7 +39,7 @@ while [ "$#" -gt 0 ]; do
     *) TARGETS="$TARGETS $1"; shift ;;
   esac
 done
-[ -n "$TARGETS" ] || TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
+[ -n "$TARGETS" ] || TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
 
 [ -f "$PREPARED/bundle.sha256" ] || { echo "missing $PREPARED/bundle.sha256" >&2; exit 1; }
 [ -f "$PREPARED/bundle.url" ] || { echo "missing $PREPARED/bundle.url" >&2; exit 1; }
@@ -71,9 +71,9 @@ RESTORE=""
 for target in $TARGETS; do
   mkdir -p "$HERE/work/$target"
   cp "$PREPARED/$target.json" "$HERE/work/$target/source.json"
-  if python3 "$HERE/build/tools/source_manifest.py" verify \
+  if baseos_python "$HERE/build/tools/source_manifest.py" verify \
       "$HERE/work/$target/source.json" "$target" >/dev/null 2>&1 \
-      && python3 "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
+      && baseos_python "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
         "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target" >/dev/null 2>&1; then
     echo "up to date: $target"
   else
@@ -114,11 +114,11 @@ echo "bundle SHA-256 OK"
 BUNDLE_DIR="$(cd "$(dirname "$BUNDLE")" && pwd)"
 # Host-native: tar and zstd only. --long=31 must be repeated on decompression;
 # the frame's window is larger than the decoder's default budget.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/work":/work -v "$BUNDLE_DIR":/bundle:ro \
   -e RESTORE="$RESTORE" -e NAME="$(basename "$BUNDLE")" \
-  alpine:3.20 sh -euc '
-  apk add -q tar zstd
+  "$container_image" sh -euc '
   cd /work
   members=""
   for target in $RESTORE; do
@@ -136,11 +136,11 @@ for target in $RESTORE; do
                "baseos-$target.img" "baseos-$target.img.zip"; do
     rm -f "$HERE/work/$target/$stale"
   done
-  python3 "$HERE/build/tools/source_manifest.py" verify "$HERE/work/$target/source.json" "$target"
-  python3 "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
+  baseos_python "$HERE/build/tools/source_manifest.py" verify "$HERE/work/$target/source.json" "$target"
+  baseos_python "$HERE/build/tools/verify_harvest.py" "$HERE/work/$target/stock-harvest.tar" \
     "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target"
 done
 
 echo
-echo "Prepared inputs restored. Build with:"
-echo "  make build"
+echo "Prepared inputs restored. Run the release build with"
+echo "  ./build/scripts/build-all.sh ${TARGETS# }"

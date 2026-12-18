@@ -4,8 +4,9 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target> [diskN]}"
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 IMG="$HERE/work/$TARGET/baseos-$TARGET.img"
 [ -f "$IMG" ] || { echo "missing $IMG (run build-image.sh $TARGET)"; exit 1; }
 IMG_BYTES=$(stat -f %z "$IMG")

@@ -2,7 +2,7 @@
 # Compose one target's flashable BaseOS image from prepared StockMod inputs.
 # Usage: ./build-image.sh <target> [--native-release DIR]
 # --native-release takes the model's native boot files (from
-# experiments/h700-boot-speed/native/build-release.py, OUT/release). The rootfs
+# bootloader/native/build-release.py, OUT/release). The rootfs
 # gets them in /usr/share/baseos/native plus /etc/baseos/native-generation, so
 # build-update.sh emits a payload whose first boot installs them
 # (baseos-boot-migrate), and the card image gets them already written: capsule
@@ -29,7 +29,8 @@ if [ -n "$NATIVE_RELEASE" ]; then
     echo "$NATIVE_RELEASE is not a native release for $TARGET" >&2; exit 1;
   }
 fi
-eval "$(python3 "$HERE/build/tools/device_profile.py" shell "$TARGET")"
+PROFILE_SHELL="$(baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET")"
+eval "$PROFILE_SHELL"
 
 WORK="$HERE/work/$TARGET"
 SOURCE="$WORK/source.json"
@@ -39,14 +40,15 @@ OUT="$WORK/baseos-$TARGET.img"
 [ -f "$SOURCE" ] || { echo "missing $SOURCE (run prepare-stock.sh $TARGET IMAGE)" >&2; exit 1; }
 [ -f "$BOOT_PREFIX" ] || { echo "missing $BOOT_PREFIX (run prepare-stock.sh $TARGET IMAGE)" >&2; exit 1; }
 [ -f "$WORK/rootfs.tar" ] || { echo "missing $WORK/rootfs.tar (run build-rootfs.sh $TARGET)" >&2; exit 1; }
-python3 "$HERE/build/tools/source_manifest.py" verify "$SOURCE" "$TARGET"
-eval "$(python3 "$HERE/build/tools/source_manifest.py" shell "$SOURCE" "$TARGET")"
+baseos_python "$HERE/build/tools/source_manifest.py" verify "$SOURCE" "$TARGET"
+SOURCE_SHELL="$(baseos_python "$HERE/build/tools/source_manifest.py" shell "$SOURCE" "$TARGET")"
+eval "$SOURCE_SHELL"
 [ "$(file_size "$BOOT_PREFIX")" -eq "$SOURCE_BOOT_PREFIX_SIZE" ] || {
   echo "boot-prefix size no longer matches source.json" >&2; exit 1; }
 
 # /usr/lib ships as a squashfs file that baseos-init mounts. Refuse a kernel that
 # cannot mount it before composing an image that would boot without libraries.
-python3 "$HERE/build/tools/lib_image.py" check "$TARGET"
+baseos_python "$HERE/build/tools/lib_image.py" check "$TARGET"
 
 "$HERE/build/tools/make-bootlogo.sh" "$TARGET"
 
@@ -67,6 +69,7 @@ PRIMARY_SECTORS=$((TOTAL_SECTORS - 4 - PRIMARY_START + 1))
 
 # Host-native: image compose is mke2fs/mksquashfs/mkfs.vfat/GPT/tar only (aarch64
 # work is earlier). Explicit host platform avoids a cached arm64 image on Intel.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$WORK":/work \
   -v "$HERE":/repo:ro \
@@ -80,8 +83,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -e SLOT_B_START="$SLOT_B_START" \
   -e UDISK_START="$UDISK_START" -e UDISK_SECTORS="$UDISK_SECTORS" \
   -e PRIMARY_START="$PRIMARY_START" -e PRIMARY_SECTORS="$PRIMARY_SECTORS" \
-  alpine:3.20 sh -euc '
-  apk add -q e2fsprogs e2fsprogs-extra dosfstools mtools python3 sgdisk squashfs-tools
+  "$container_image" sh -euc '
 
   OUT="/work/$OUT_NAME"
   rm -f "$OUT"

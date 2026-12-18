@@ -18,13 +18,13 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-python3 "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 WORK="$HERE/work/$TARGET"
 [ -f "$WORK/rootfs.tar" ] || { echo "missing $WORK/rootfs.tar (run build-rootfs.sh $TARGET)"; exit 1; }
 
+container_image="$(baseos_image qemu)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$WORK":/work -e TARGET="$TARGET" alpine:3.20 sh -euc '
-  apk add -q qemu-system-aarch64
+  -v "$WORK":/work -e TARGET="$TARGET" "$container_image" sh -euc '
 
   # Guest kernel must be aarch64 even when this container is amd64.
   . /etc/os-release

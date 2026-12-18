@@ -12,9 +12,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Host-native: gptslot is plain C with no device dependency, so the host-arch
 # build exercises exactly the same logic as the aarch64 one.
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/rootfs/src":/src:ro -v "$HERE/build/tools":/tools:ro alpine:3.20 sh -euc '
-  apk add -q build-base python3
+  -v "$HERE/rootfs/src":/src:ro -v "$HERE/build/tools":/tools:ro "$container_image" sh -euc '
   gcc -static -O2 -I/src -o /usr/local/bin/gptslot /src/gptslot.c
 
   cat > /tmp/fixture.py <<"PY"

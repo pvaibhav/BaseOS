@@ -28,6 +28,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
+tools_image="$(baseos_image tools "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+splash_image="$(baseos_image splash "$BASEOS_DOCKER_PLATFORM_AARCH64")"
 TOOLS="$HERE/work/tools"
 mkdir -p "$TOOLS"
 # Do not let obsolete helpers or binaries linger in a reused tools directory.
@@ -35,11 +37,9 @@ rm -f "$TOOLS/usb-gadget-watch" "$TOOLS/adbd"
 rm -rf "$TOOLS/licenses"
 mkdir -p "$TOOLS/licenses"
 
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q busybox-static
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out "$tools_image" sh -euc '
   cp /bin/busybox.static /out/busybox
 
-  apk add -q build-base zlib-dev zlib-static curl
   cd /tmp
   curl -fsSLO https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.85.tar.bz2
   tar xf dropbear-2024.85.tar.bz2
@@ -55,8 +55,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
 # bash: static GNU Bash 5.2 so hardcoded #!/bin/bash scripts (such as
 # PortMaster ports and frontend helpers) work directly on read-only / without
 # overlayfs hacks; /bin/sh remains BusyBox ash for all BaseOS scripts.
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q build-base ca-certificates tar gzip
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out "$tools_image" sh -euc '
   BASH_VERSION=5.2.37
   BASH_SHA256=9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff
   cd /tmp
@@ -77,9 +76,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
 # curl: NextUI's HTTP layer invokes the CLI for RetroAchievements. Build it in
 # a clean container so it cannot inherit configure state from another tool.
 # The pinned static binary carries no StockMod or frontend ABI dependency.
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q build-base ca-certificates tar xz perl \
-    openssl-dev openssl-libs-static zlib-dev zlib-static
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out "$tools_image" sh -euc '
   CURL_VERSION=8.21.0
   CURL_SHA256=aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
   cd /tmp
@@ -105,9 +102,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
 
 # fbsplash: framebuffer boot splash (Lexend wordmark via freetype).
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers pkgconf \
-    freetype-dev freetype-static zlib-static libpng-static bzip2-static brotli-static
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro "$splash_image" sh -euc '
   gcc -static -O2 $(pkg-config --cflags freetype2) -o /out/fbsplash /src/fbsplash.c \
     $(pkg-config --static --libs freetype2)
   strip /out/fbsplash
@@ -118,8 +113,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 # gptslot: A/B root-slot arithmetic — derives the slot geometry from the GPT
 # and flips partition 5 between the two halves (see rootfs/src/gptslot.c).
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro "$tools_image" sh -euc '
   gcc -static -O2 -o /out/gptgrow /src/gptgrow.c
   strip /out/gptgrow
   gcc -static -O2 -I/src -o /out/gptslot /src/gptslot.c
@@ -128,8 +122,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 
 # Early boot helpers: PMIC shutdown, charger input, timing and native acceptance.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro "$tools_image" sh -euc '
   gcc -static -O2 -Wall -Wextra -o /out/axp-off /src/axp-off.c
   gcc -static -O2 -Wall -Wextra -o /out/charger-wait /src/charger-wait.c
   gcc -static -O2 -Wall -Wextra -o /out/boot-clock /src/boot-clock.c
@@ -145,8 +138,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 # BaseOS boots without it, so baseos-init runs this checker itself, and only when the
 # filesystem carries recorded errors. Built alone and static; nothing else from
 # e2fsprogs ships.
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers ca-certificates tar xz
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out "$tools_image" sh -euc '
   E2FS_VERSION=1.47.2
   E2FS_SHA256=08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
   cd /tmp
@@ -170,8 +162,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
 # SFTPSERVER_PATH=/usr/libexec/sftp-server, so the transport (owned by dropbear)
 # hands each sftp session to this OpenSSH helper. It needs no crypto of its own,
 # so build it without OpenSSL and without zlib for a small static binary.
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers ca-certificates zlib-dev zlib-static
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out "$tools_image" sh -euc '
   OPENSSH_VERSION=10.4p1
   OPENSSH_SHA256=ef6026dd2aea8d56059638d5d3262902c892ceba9f88395835e0d06d3fb63238
   cd /tmp
@@ -215,9 +206,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 # publishing to the WiFi hostname/address records; no static service definitions
 # are shipped. Build just libdaemon's library: its legacy tests need glibc headers.
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out alpine:3.20 sh -euc '
-  apk add -q build-base pkgconf \
-    expat-dev expat-static libevent-dev libevent-static linux-headers
+  -v "$TOOLS":/out "$tools_image" sh -euc '
 
   LIBDAEMON_VERSION=0.14
   LIBDAEMON_SHA256=fd23eb5f6f986dcc7e708307355ba3289abe03cc381fc47a80bca4a50aa6b834

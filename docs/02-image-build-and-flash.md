@@ -1,10 +1,9 @@
 # 02. Firmware preparation, image build and flash
 
-Everything runs on macOS. Filesystem and rootfs builds happen inside
-unprivileged Docker containers, so the Mac needs no sudo, no loop mounts and no
-running handheld. Full release builds through `build/scripts/build-all.sh` also build the
-fast native boot loader using local tools and the `baseos-h700-mainline`
-container; see [CONTRIBUTING.md](../CONTRIBUTING.md#extra-setup-for-full-release-builds-build-allsh).
+On macOS, start Docker Desktop or OrbStack and follow the
+[release build instructions](../CONTRIBUTING.md#building).
+The build scripts run Python, the fast boot loader toolchain, and filesystem
+tools in disposable containers. No handheld, loop mounts, or sudo are required.
 
 `build/tools/docker-platform.sh` selects the container platform:
 
@@ -24,9 +23,8 @@ Normal builds use the published prepared cache through `fetch-prepared.sh`.
 Preparing new inputs requires an extracted stock or StockMod `.img`; BaseOS
 does not download or unpack multipart vendor archives.
 
-`devices.json` defines eleven target profiles, including `rgsp`. Run
-`python3 build/tools/device_profile.py list` for the current IDs, or see the
-[device table](../CONTRIBUTING.md#building). Profiles specify model identity,
+`devices.json` defines eleven target profiles, including `rgsp`. See the
+[device table](../CONTRIBUTING.md#targets) for the current IDs. Profiles specify model identity,
 filename matching, logo dimensions, rotation and radio capabilities.
 
 Preparation validates GPT geometry and CRCs. Full stock and StockMod images

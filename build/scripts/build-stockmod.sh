@@ -5,6 +5,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 # shellcheck source=build/tools/common.sh
 . "$HERE/build/tools/common.sh"
 FIRMWARE_DIR="${1:?usage: $0 <firmware-directory> [target ...]}"
@@ -13,24 +15,34 @@ shift
 FIRMWARE_DIR="$(cd "$FIRMWARE_DIR" && pwd)"
 
 if [ "$#" -eq 0 ]; then
-	TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
+	TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
 else
 	TARGETS="$*"
 fi
 
-# Validate target IDs, duplicates, and all filename matches before preparing
-# anything. The second lookup below is therefore guaranteed unambiguous.
+# Only filenames are needed for matching. Resolve symlinks on the host, where
+# their targets can be outside the firmware directory.
+mkdir -p "$HERE/work"
+names="$(mktemp -d "$HERE/work/stockmod-names.XXXXXX")"
+trap 'rm -rf "$names"' EXIT
+for file in "$FIRMWARE_DIR"/*.[iI][mM][gG] "$FIRMWARE_DIR"/.*.[iI][mM][gG]; do
+	[ -f "$file" ] || continue
+	: > "$names/${file##*/}"
+done
+
+set --
 SEEN=" "
 for target in $TARGETS; do
-	python3 "$HERE/build/tools/device_profile.py" shell "$target" >/dev/null
 	case "$SEEN" in *" $target "*) echo "duplicate target: $target" >&2; exit 2 ;; esac
 	SEEN="$SEEN$target "
-	python3 "$HERE/build/tools/device_profile.py" find "$FIRMWARE_DIR" "$target" >/dev/null
+	match="$(baseos_python "$HERE/build/tools/device_profile.py" find "$names" "$target")"
+	image="$(realpath "$FIRMWARE_DIR/${match##*/}")"
+	set -- "$@" "$image"
 done
 
 for target in $TARGETS; do
-	image="$(python3 "$HERE/build/tools/device_profile.py" find "$FIRMWARE_DIR" "$target")"
-	"$HERE/build/prepare/prepare-stock.sh" "$target" "$image"
+	"$HERE/build/prepare/prepare-stock.sh" "$target" "$1"
+	shift
 done
 
 baseos_ensure_tools "$HERE"

@@ -4,14 +4,16 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
 
 OUT="$HERE/work/$TARGET/audio-module"
-if python3 "$HERE/build/tools/audio_module.py" current "$TARGET"; then
+if baseos_python "$HERE/build/tools/audio_module.py" current "$TARGET"; then
 	exit 0
 fi
-python3 "$HERE/build/tools/audio_module.py" prepare "$TARGET"
+baseos_python "$HERE/build/tools/audio_module.py" prepare "$TARGET"
 
 "$HERE/build/tools/kbuild-4.9.sh" "$OUT" <<'KBUILD'
 cp /out/kernel.config .config
@@ -26,4 +28,4 @@ aarch64-nextui-linux-gnu-strip --strip-debug \
 	/out/module/h700_panel_refresh.ko
 KBUILD
 
-python3 "$HERE/build/tools/audio_module.py" verify "$TARGET"
+baseos_python "$HERE/build/tools/audio_module.py" verify "$TARGET"

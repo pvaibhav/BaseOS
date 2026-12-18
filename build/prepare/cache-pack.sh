@@ -39,7 +39,7 @@ PREPARED="$HERE/build/manifest/prepared"
 OUT_DIR="$HERE/work/prepared"
 NAME="baseos-prepared-$STAMP.tar.zst"
 TAG="prepared-$STAMP"
-TARGETS="$(python3 "$HERE/build/tools/device_profile.py" list)"
+TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
 
 SKIP_VERIFY="${BASEOS_SKIP_VERIFY:-0}"
 
@@ -54,11 +54,11 @@ for target in $TARGETS; do
     }
   done
   if [ "$SKIP_VERIFY" = 1 ]; then
-    python3 "$HERE/build/tools/source_manifest.py" verify "$work/source.json" "$target"
+    baseos_python "$HERE/build/tools/source_manifest.py" verify "$work/source.json" "$target"
   else
     "$HERE/build/prepare/verify-target.sh" "$target"
   fi
-  python3 "$HERE/build/tools/verify_harvest.py" "$work/stock-harvest.tar" \
+  baseos_python "$HERE/build/tools/verify_harvest.py" "$work/stock-harvest.tar" \
     "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$target"
 done
 
@@ -78,10 +78,10 @@ done
 # against compressing the two groups as separate streams (133 MB vs 150 MB).
 # That is not worth a second stream, a second hash and a second decompress
 # pipeline in fetch-prepared.sh for a download developers do once.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/work":/work -e TARGETS="$TARGETS" -e NAME="$NAME" \
-  alpine:3.20 sh -euc '
-  apk add -q tar zstd
+  "$container_image" sh -euc '
   cd /work
   members=""
   for target in $TARGETS; do members="$members $target/boot-prefix.img"; done

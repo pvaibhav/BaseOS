@@ -4,13 +4,15 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
 
-if python3 "$HERE/build/tools/usb_audio_modules.py" current "$TARGET"; then
+if baseos_python "$HERE/build/tools/usb_audio_modules.py" current "$TARGET"; then
 	exit 0
 fi
-BUILD="$(python3 "$HERE/build/tools/usb_audio_modules.py" prepare "$TARGET")"
+BUILD="$(baseos_python "$HERE/build/tools/usb_audio_modules.py" prepare "$TARGET")"
 if [ -n "$BUILD" ]; then
 	rm -f "$BUILD"/*.ko "$BUILD/.built"
 	"$HERE/build/tools/kbuild-4.9.sh" "$BUILD" <<'KBUILD'
@@ -37,4 +39,4 @@ touch /out/.built
 KBUILD
 fi
 
-python3 "$HERE/build/tools/usb_audio_modules.py" verify "$TARGET"
+baseos_python "$HERE/build/tools/usb_audio_modules.py" verify "$TARGET"

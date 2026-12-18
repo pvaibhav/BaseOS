@@ -25,7 +25,7 @@ cd "$HERE"
 export LC_ALL=C
 
 {
-	printf '%s\n' build/scripts/build-tools.sh
+	printf '%s\n' build/scripts/build-tools.sh build/docker/Dockerfile
 	find rootfs/src -type f \( -name '*.c' -o -name '*.h' \) | sort
 } | while read -r source; do
 	[ -f "$source" ] || continue

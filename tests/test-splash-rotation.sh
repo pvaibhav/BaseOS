@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 # Every profile's rotation must be one the renderer implements. devices.json is
 # validated by device_profile.py; this asserts the two agree on the same set.
-python3 - "$HERE" <<'EOF'
+docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" -v "$HERE":/repo:ro python:3.12-slim python3 -B - /repo <<'EOF'
 import re
 import sys
 from pathlib import Path
@@ -43,11 +43,10 @@ EOF
 
 # The RG28XX is the reason this exists: a 480x640 panel held in landscape, so
 # 640x480 of layout turned 90 degrees counter-clockwise onto it.
+container_image="$(baseos_image splash)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/rootfs/src":/src:ro -v "$HERE/rootfs/assets":/assets:ro -v "$TMP":/out \
-  alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers pkgconf freetype-dev freetype-static \
-    zlib-static libpng-static bzip2-static brotli-static imagemagick
+  "$container_image" sh -euc '
   mkdir -p /usr/share/baseos && cp /assets/boot.ttf /usr/share/baseos/boot.ttf
   gcc -DFBSPLASH_TEST -O2 $(pkg-config --cflags freetype2) -o /tmp/fbtest \
     /src/fbsplash.c $(pkg-config --static --libs freetype2)

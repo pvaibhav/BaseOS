@@ -5,9 +5,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
 
+container_image="$(baseos_image regression "$BASEOS_DOCKER_PLATFORM_AARCH64")"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers
+  -v "$HERE/rootfs/src":/src:ro "$container_image" sh -euc '
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /tmp/baseos-udevd /src/baseos-udevd.c
 
   # Synthetic /sys/class/input tree covering gamepad, keyboard, mouse, and js0.

@@ -39,8 +39,8 @@ build = (ROOT / "build/scripts/build-image.sh").read_text()
 startup = "\n".join(
     p.read_text() for p in (ROOT / "rootfs/src/baseos-init.c", ROOT / "rootfs/src/init/mount.h")
 )
-assert f"LIB_IMAGE={lib_image.IMAGE}\n" in build and "-comp lz4 -Xhc" in build
-assert 'python3 "$HERE/build/tools/lib_image.py" check "$TARGET"' in build
+assert f"LIB_IMAGE={lib_image.IMAGE}\n" in build
+assert build.index('"$HERE/build/tools/lib_image.py" check "$TARGET"') < build.index("-comp lz4 -Xhc")
 assert f'#define USR_LIB_IMAGE "{lib_image.IMAGE}"\n' in startup
 assert 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' in startup
 assert "/usr/lib squashfs ro" in (ROOT / "build/deploy/validate-on-device.sh").read_text()

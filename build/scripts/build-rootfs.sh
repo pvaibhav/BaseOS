@@ -16,7 +16,8 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/common.sh"
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-eval "$(python3 "$HERE/build/tools/device_profile.py" shell "$TARGET")"
+PROFILE_SHELL="$(baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET")"
+eval "$PROFILE_SHELL"
 WORK="$HERE/work/$TARGET"
 TOOLS="$HERE/work/tools"
 
@@ -27,7 +28,7 @@ for tool in $BASEOS_TOOLS_LIST; do
 done
 BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
 [ -n "$BASEOS_VERSION" ] || { echo "VERSION is empty"; exit 1; }
-BASEOS_BUILD="$(git -C "$HERE" describe --always --dirty 2>/dev/null || echo unknown)"
+BASEOS_BUILD="$(baseos_build_id)"
 [ -f "$TOOLS/ca-certificates.crt" ] \
   || { echo "missing $TOOLS/ca-certificates.crt (run build-tools.sh)"; exit 1; }
 [ -d "$TOOLS/licenses" ] \
@@ -39,10 +40,10 @@ BASEOS_BUILD="$(git -C "$HERE" describe --always --dirty 2>/dev/null || echo unk
 # wrongly on a device, so fail here rather than at boot.
 "$HERE/build/tools/tools-stamp.sh" | cmp -s - "$TOOLS/.stamp" || {
   echo "$TOOLS is stale for the current sources (run make tools)" >&2; exit 1; }
-python3 "$HERE/build/tools/source_manifest.py" verify "$WORK/source.json" "$TARGET"
-python3 "$HERE/build/tools/verify_harvest.py" "$WORK/stock-harvest.tar" \
+baseos_python "$HERE/build/tools/source_manifest.py" verify "$WORK/source.json" "$TARGET"
+baseos_python "$HERE/build/tools/verify_harvest.py" "$WORK/stock-harvest.tar" \
   "$HERE/build/manifest/harvest.list" "$HERE/devices.json" "$TARGET"
-python3 "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.img" "$WORK/boot-gzip"
+baseos_python "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.img" "$WORK/boot-gzip"
 
 # Every released rootfs must contain the module built for this exact vendor kernel.
 "$HERE/build/scripts/build-h700-modules.sh" "$TARGET"
@@ -52,6 +53,7 @@ python3 "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-prefix.
 [ -f "$HERE/work/vulkan/root/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so" ] \
   || { echo "missing Vulkan driver in $HERE/work/vulkan" >&2; exit 1; }
 
+container_image="$(baseos_image rootfs "$BASEOS_DOCKER_PLATFORM_AARCH64")"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$WORK":/work -v "$TOOLS":/tools:ro \
   -v "$HERE/build/tools/strip_gpu_module.py":/build/strip_gpu_module.py:ro \
@@ -69,10 +71,9 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -e BASEOS_BLUETOOTH="$PROFILE_BLUETOOTH" \
   -e BASEOS_VERSION="$BASEOS_VERSION" \
   -e BASEOS_BUILD="$BASEOS_BUILD" \
-  alpine:3.20 sh -euc '
+  "$container_image" sh -euc '
   # Build tools remain outside the assembled rootfs. Native AArch64 binutils
   # can strip the vendor module without changing its loadable code or ABI.
-  apk add --no-cache binutils python3 >/dev/null
   R=/tmp/rootfs
   rm -rf "$R"; mkdir -p "$R"
 

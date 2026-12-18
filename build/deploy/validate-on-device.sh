@@ -6,10 +6,12 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$HERE/build/tools/docker-platform.sh"
 TARGET="${1:?usage: validate-on-device.sh <target> <device-ip|adb:serial> [password]}"
 IP="${2:?usage: validate-on-device.sh <target> <device-ip|adb:serial> [password]}"
 PW="${3:-root}"
-eval "$(python3 "$HERE/build/tools/device_profile.py" shell "$TARGET")"
+profile="$(baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET")" || exit 1
+eval "$profile"
 
 run_remote() {
 	case "$IP" in
