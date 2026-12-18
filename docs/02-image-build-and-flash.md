@@ -1,6 +1,7 @@
 # 02. Firmware preparation, image build and flash
 
-On a Mac with OrbStack running, follow the [release build instructions](../CONTRIBUTING.md#building).
+On macOS, start Docker Desktop or OrbStack and follow the
+[release build instructions](../CONTRIBUTING.md#building).
 The build scripts run Python, the fast boot loader toolchain, and filesystem
 tools in disposable containers. No handheld, loop mounts, or sudo are required.
 

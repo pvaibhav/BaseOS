@@ -20,10 +20,10 @@ Pre-releases are built from `main`.
 
 ## What you need
 
-On macOS, install and start OrbStack. You can also use another Docker engine
-that runs Linux containers. Download and extract the BaseOS source ZIP or use
-an existing checkout. The release scripts use macOS utilities and the
-`docker` command. They need no Xcode Command Line Tools, Homebrew, host
+On macOS, start Docker Desktop, OrbStack, or another Docker engine that runs
+Linux containers. Make sure the `docker` command is on `PATH`. Download and
+extract the BaseOS source ZIP or use an existing checkout.
+The release scripts need no Xcode Command Line Tools, Homebrew, host
 Python, or handheld. The build records `unknown` for the Git revision when
 Git or repository metadata is unavailable.
 
@@ -143,8 +143,9 @@ it.
 
 ## Testing
 
-Run `./tests/integration/test-orbstack-build.sh rg40xxv` to build a release
-with only macOS utilities and OrbStack on `PATH`. The test reuses local
+Run `./tests/integration/test-docker-build.sh rg40xxv` to build a release
+with only macOS utilities, the Docker CLI, and its credential helpers on
+`PATH`. The test uses your active Docker context. It reuses local
 caches and replaces the target's release files under `work/` with builds
 that record `unknown` as the Git revision. Run it in a fresh source directory
 to test first-time downloads and keep existing builds intact.
