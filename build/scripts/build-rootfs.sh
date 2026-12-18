@@ -53,6 +53,7 @@ baseos_python "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-p
 [ -f "$HERE/work/vulkan/root/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so" ] \
   || { echo "missing Vulkan driver in $HERE/work/vulkan" >&2; exit 1; }
 
+container_image="$(baseos_image rootfs "$BASEOS_DOCKER_PLATFORM_AARCH64")"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$WORK":/work -v "$TOOLS":/tools:ro \
   -v "$HERE/build/tools/strip_gpu_module.py":/build/strip_gpu_module.py:ro \
@@ -70,10 +71,9 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -e BASEOS_BLUETOOTH="$PROFILE_BLUETOOTH" \
   -e BASEOS_VERSION="$BASEOS_VERSION" \
   -e BASEOS_BUILD="$BASEOS_BUILD" \
-  alpine:3.20 sh -euc '
+  "$container_image" sh -euc '
   # Build tools remain outside the assembled rootfs. Native AArch64 binutils
   # can strip the vendor module without changing its loadable code or ABI.
-  apk add --no-cache binutils python3 >/dev/null
   R=/tmp/rootfs
   rm -rf "$R"; mkdir -p "$R"
 

@@ -114,11 +114,11 @@ echo "bundle SHA-256 OK"
 BUNDLE_DIR="$(cd "$(dirname "$BUNDLE")" && pwd)"
 # Host-native: tar and zstd only. --long=31 must be repeated on decompression;
 # the frame's window is larger than the decoder's default budget.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/work":/work -v "$BUNDLE_DIR":/bundle:ro \
   -e RESTORE="$RESTORE" -e NAME="$(basename "$BUNDLE")" \
-  alpine:3.20 sh -euc '
-  apk add -q tar zstd
+  "$container_image" sh -euc '
   cd /work
   members=""
   for target in $RESTORE; do

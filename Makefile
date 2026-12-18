@@ -76,12 +76,12 @@ validate: ## Validate a booted device over SSH or adb (TARGET=... DEVICE=...)
 	@test -n "$(DEVICE)" || { echo "usage: make validate TARGET=rg40xxv DEVICE=<ip|adb:serial> [PASS=root]"; exit 2; }
 	./build/deploy/validate-on-device.sh "$(TARGET)" "$(DEVICE)" "$(PASS)"
 
-test: test-host ## Run fast host-only tests (no Docker or prepared inputs)
+test: ## Run unit and policy tests in Docker (no prepared inputs)
+	./tests/run.sh unit
 
-test-host: ## Run host-only unit and policy tests
-	./tests/run.sh host
+test-host: test
 
-test-docker: ## Run Docker-backed offline regression and integration tests
+test-docker: ## Run isolated regression tests (requires Git history)
 	./tests/run.sh docker
 
 test-prepared: ## Run tests requiring prepared inputs (make fetch first)
@@ -93,5 +93,5 @@ test-emulation: ## Run Unicorn/Capstone bootloader emulation tests
 test-image: ## Run QEMU boot and update roundtrip tests for TARGET
 	./tests/run.sh image "$(TARGET)"
 
-test-all: ## Run host, docker, and prepared test tiers
-	./tests/run.sh host docker prepared
+test-all: ## Run unit, docker, and prepared test tiers
+	./tests/run.sh unit docker prepared

@@ -2,7 +2,6 @@
 # Build one target's H700 fast native boot release (capsule, SPL, loader, recovery TOC)
 # inside the pinned bootloader/Dockerfile container.
 # Usage: ./build/scripts/build-native-boot.sh <target>
-# Set BASEOS_NATIVE_HOST=1 to run directly on the host instead of Docker.
 set -eu
 
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,11 +12,7 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 
 TARGET="${1:?usage: $0 <target>}"
 [ "$#" -eq 1 ] || { echo "usage: $0 <target>" >&2; exit 2; }
-PYTHON=baseos_python
-if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
-	PYTHON="${BASEOS_NATIVE_PYTHON:-python3}"
-fi
-"$PYTHON" "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
+baseos_python "$HERE/build/tools/device_profile.py" shell "$TARGET" >/dev/null
 
 # Ensure the pinned upstream U-Boot v2026.10 archive is cached locally.
 UBOOT_DIR="$HERE/work/h700-loader/mainline"
@@ -39,22 +34,14 @@ fi
 
 # Prepare the matched gzip kernel/U-Boot inputs so `make native` works standalone
 # after `make fetch` without requiring `make rootfs` first.
-"$PYTHON" "$HERE/build/tools/kernel_gzip.py" prepare \
+baseos_python "$HERE/build/tools/kernel_gzip.py" prepare \
 	"$TARGET" "$HERE/work/$TARGET/boot-prefix.img" "$HERE/work/$TARGET/boot-gzip"
 
 # Generate the target default bootlogo before native firmware compilation so
 # clean builds embed the exact same BMP that build-image.sh writes onto p2.
-# In host-only mode, reuse an existing bootlogo.bmp so Docker is not required.
-if [ "${BASEOS_NATIVE_HOST:-0}" != "1" ] || [ ! -f "$HERE/work/$TARGET/bootlogo.bmp" ]; then
-	"$HERE/build/tools/make-bootlogo.sh" "$TARGET"
-fi
+"$HERE/build/tools/make-bootlogo.sh" "$TARGET"
 
-OUT="$HERE/work/$TARGET/native-release"
-rm -rf "$OUT"
-
-if [ "${BASEOS_NATIVE_HOST:-0}" = "1" ]; then
-	exec "$PYTHON" "$HERE/bootloader/native/build-release.py" "$TARGET" "$OUT"
-fi
+rm -rf "$HERE/work/$TARGET/native-release"
 
 # Tag the container image by its Dockerfile hash so different checkouts never
 # collide on a mutable image tag.

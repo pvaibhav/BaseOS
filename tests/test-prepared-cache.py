@@ -24,6 +24,7 @@ class PreparedCacheTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.prepared = self.root / "build/manifest/prepared"
         self.prepared.mkdir(parents=True)
+        shutil.copytree(REPO / "build/docker", self.root / "build/docker")
         (self.root / "build/tools").mkdir(parents=True)
         (self.root / "build/prepare").mkdir(parents=True)
         for filename in ("cache-pack.sh", "fetch-prepared.sh"):
@@ -52,6 +53,8 @@ class PreparedCacheTests(unittest.TestCase):
         # Isolate transport/compression; all source and harvest verification is real.
         self.executable(self.bin / "docker", """#!/bin/sh
 set -eu
+[ "$1" = image ] && exit 0
+[ "$1" = run ] || exit 1
 while [ "$#" -gt 0 ]; do
     if [ "$1" = python3 ]; then
         shift

@@ -69,6 +69,7 @@ PRIMARY_SECTORS=$((TOTAL_SECTORS - 4 - PRIMARY_START + 1))
 
 # Host-native: image compose is mke2fs/mksquashfs/mkfs.vfat/GPT/tar only (aarch64
 # work is earlier). Explicit host platform avoids a cached arm64 image on Intel.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$WORK":/work \
   -v "$HERE":/repo:ro \
@@ -82,8 +83,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -e SLOT_B_START="$SLOT_B_START" \
   -e UDISK_START="$UDISK_START" -e UDISK_SECTORS="$UDISK_SECTORS" \
   -e PRIMARY_START="$PRIMARY_START" -e PRIMARY_SECTORS="$PRIMARY_SECTORS" \
-  alpine:3.20 sh -euc '
-  apk add -q e2fsprogs e2fsprogs-extra dosfstools mtools python3 sgdisk squashfs-tools
+  "$container_image" sh -euc '
 
   OUT="/work/$OUT_NAME"
   rm -f "$OUT"

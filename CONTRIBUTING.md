@@ -20,12 +20,20 @@ Pre-releases are built from `main`.
 
 ## What you need
 
-On macOS, start Docker Desktop, OrbStack, or another Docker engine that runs
-Linux containers. Make sure the `docker` command is on `PATH`. Download and
-extract the BaseOS source ZIP or use an existing checkout.
-The release scripts need no Xcode Command Line Tools, Homebrew, host
-Python, or handheld. The build records `unknown` for the Git revision when
-Git or repository metadata is unavailable.
+On a Mac, start **Docker Desktop or OrbStack** and check that `docker info`
+works. Any Docker engine that can run Linux containers for the host CPU and
+`linux/arm64` works with the same commands.
+
+For development, use Git and Make. On a Mac without them, run
+`xcode-select --install` once to get both. Clone the repository with its
+history and tags so the updater tests can read older releases.
+
+You can also build a release from a source ZIP with just Docker and the
+utilities included with macOS. Use the shell commands under [Building](#building).
+The build records `unknown` when Git or revision metadata is unavailable.
+
+Docker provides Python, the compilers, filesystem tools, QEMU, Unicorn and
+Capstone. You can build and test without Homebrew or a handheld.
 
 The first build needs internet access for container images, packages, and
 source archives. The prepared bundle contains the vendor inputs for all
@@ -41,7 +49,7 @@ architecture.
 After fetching the inputs, run this command to build just the fast boot files.
 
 ```sh
-./build/scripts/build-native-boot.sh rg40xxv
+make native TARGET=rg40xxv
 ```
 
 The script verifies the U-Boot v2026.10 archive in
@@ -50,10 +58,6 @@ toolchain image from `bootloader/Dockerfile` on first use. The loader, capsule,
 and U-Boot SPL compile in one disposable container. Find the release files
 in `work/rg40xxv/native-release/release/`. The full build includes this step.
 
-For local toolchain development, `BASEOS_NATIVE_HOST=1` selects host Python,
-Clang, LLD, liblz4, Capstone, and the AArch64 GCC cross toolchain. This mode
-reuses an existing boot logo. Generating a missing logo still requires Docker.
-
 ## Repository layout
 
 - `Makefile`: top-level build, prepare, flash, and test commands (`make help`).
@@ -61,8 +65,8 @@ reuses an existing boot logo. Generating a missing logo still requires Docker.
 - `bootloader/`: fast native bootloader (`native/`), U-Boot SPL integration (`spl/`), contracts (`contracts/`), shared helpers (`lib/`), and pinned build container (`Dockerfile`).
 - `drivers/`: GPL-2.0 out-of-tree H700 kernel modules (`kernel-modules/h700-*`) and Mesa PanVK / Vulkan-Loader (`vulkan/`).
 - `rootfs/`: MIT device C binaries (`src/`), rootfs overlay (`overlay/`), and device assets (`assets/`).
-- `build/`: host build scripts (`scripts/`), vendor preparation (`prepare/`), flashing and on-device validation (`deploy/`), shared Python/shell helpers (`tools/`), and manifests (`manifest/`).
-- `tests/`: tiered test runner (`run.sh`), host/Docker suites, `integration/`, and `emulation/`.
+- `build/`: build scripts (`scripts/`), shared Docker images (`docker/`), vendor preparation (`prepare/`), flashing and on-device validation (`deploy/`), shared Python/shell helpers (`tools/`), and manifests (`manifest/`).
+- `tests/`: tiered test runner (`run.sh`), unit and regression suites, `integration/`, and `emulation/`.
 - `docs/`, `licenses/`, `experiments/`: current documentation, third-party licenses, and non-production research.
 
 ## Building
@@ -70,33 +74,36 @@ reuses an existing boot logo. Generating a missing logo still requires Docker.
 From the source directory, fetch the inputs and build one model.
 
 ```sh
+make fetch TARGET=rg40xxv
+make build TARGET=rg40xxv
+```
+
+Use `TARGETS="rg40xxv rgsp"` to select several models. Omit both variables
+to fetch or build all models. Without Make, run the same scripts directly
+with the model IDs separated by spaces.
+
+```sh
 ./build/prepare/fetch-prepared.sh rg40xxv
 ./build/scripts/build-all.sh rg40xxv
 ```
 
-Pass more model IDs separated by spaces, or omit the IDs in both commands
-to build all models. Each model produces the two files a release publishes:
+Each model produces the two files a release publishes:
 
 ```
 work/<target>/baseos-<target>-<version>.img.zip   flash once
 work/<target>/baseos-<target>-<version>.bosupd    every update after that
 ```
 
-If you already have `make`, the equivalent targets accept `TARGET=<model>`
-or a space-separated `TARGETS="..."` list. Flashing a card also requires
-host Python.
-
-```sh
-make fetch TARGET=rg40xxv
-make build TARGET=rg40xxv
-make flash TARGET=rg40xxv DISK=diskN
-```
+To flash a card, run `make flash TARGET=rg40xxv` to list candidate disks,
+then `make flash TARGET=rg40xxv DISK=diskN` with the correct disk. Docker
+checks the profile. macOS writes the card with `diskutil` and `sudo dd`.
+Flashing erases the selected disk.
 
 `make build` builds the root filesystem, runs a QEMU smoke test of it, builds
 the fast native boot loader, assembles the card image and update file, and
 packages them. It rebuilds the shared tools when a required binary is missing,
-or when `build/scripts/build-tools.sh` or a C or header file in `rootfs/src/`
-changes.
+or when the build script, shared Dockerfile, or C sources and headers in
+`rootfs/src/` change.
 
 Each step also runs on its own:
 
@@ -150,17 +157,22 @@ caches and replaces the target's release files under `work/` with builds
 that record `unknown` as the Git revision. Run it in a fresh source directory
 to test first-time downloads and keep existing builds intact.
 
-The separate test runner uses host Python. Choose a tier with `make test*`
-or `./tests/run.sh <tier>`.
+Run `make test` from a fresh checkout. Docker builds the test image on first
+use. The prepared and emulation suites cover every model, so run `make fetch`
+without a target first. The regression suite reads historical updaters from
+Git and needs a full clone with tags.
 
 ```sh
-make test                              # fast host-only tests (no Docker or prepared inputs)
-make test-docker                       # Docker-backed offline regression and integration tests
-make test-prepared                     # tests requiring prepared inputs (run make fetch first)
-make test-all                          # host + docker + prepared
-make test-emulation                    # Unicorn/Capstone bootloader emulation tests
-make test-image TARGET=rg40xxv         # QEMU boot + update roundtrip (after make build/image)
+make test                              # unit and policy tests
+make test-docker                       # isolated regression and integration tests
+make test-prepared                     # prepared firmware checks
+make test-all                          # unit + docker + prepared
+make test-emulation                    # Unicorn and Capstone boot tests
+make test-image TARGET=rg40xxv         # QEMU and update roundtrip after make build
 ```
+
+Without Make, run `./tests/run.sh unit` or choose a tier from
+`./tests/run.sh --help`.
 
 To check a flashed device over Wi-Fi SSH or USB adb:
 
@@ -169,8 +181,9 @@ make validate TARGET=rg40xxv DEVICE=DEVICE_IP [PASS=ROOT_PASSWORD]
 make validate TARGET=rg40xxv DEVICE=adb:DEVICE_SERIAL
 ```
 
-Over SSH, turn on Wi-Fi in your frontend's settings first (the root password
-defaults to `root`). Over USB, pass `adb:<serial>` (from `adb devices`). It
+For SSH, install `sshpass` on the Mac and enable Wi-Fi on the device (the root
+password defaults to `root`). For USB, install `adb` and use the serial from
+`adb devices`. You only need the tool for your connection. Validation
 checks the system identity, partition layout and update slots, boot speed,
 hardware, active frontend, developer services and resource use, then prints how
 many checks passed and failed.
@@ -303,7 +316,8 @@ straight from the vendor `Image`, which comes without a `vmlinux` or
 modules against another target's kernel:
 
 ```sh
-python3 build/tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
+docker run --rm -v "$PWD":/repo:ro -w /repo python:3.12-slim \
+  python3 -B build/tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
 ```
 
 To prepare and build from a firmware image in one step, without the bundle:

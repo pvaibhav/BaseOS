@@ -8,9 +8,9 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
 
 # Host-native: synthetic prepare tests never execute aarch64 device ELFs.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE":/src:ro alpine:3.20 sh -euc '
-  apk add -q python3 e2fsprogs e2fsprogs-extra busybox-static dosfstools tar
+  -v "$HERE":/src:ro "$container_image" sh -euc '
   T=/tmp/baseos-prepare-test
   mkdir -p "$T/root/etc" "$T/root/usr/lib" "$T/root/usr/share/demo"
   printf "required\n" > "$T/root/etc/demo.conf"

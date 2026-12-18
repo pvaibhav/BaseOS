@@ -6,13 +6,14 @@ are mocked; parsing, SD read-length calculation and gzip decompression execute
 the vendor instructions. Run from any directory, optionally naming targets.
 The retained RG SP emulator supplies register/memory/environment plumbing.
 """
-import sys,os,struct,json,hashlib
+import sys,os,struct,json,hashlib,tempfile
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[2])
 sys.path.insert(0,'build/tools')
 from kernel_gzip import derive,CATALOG
 sys.path.insert(0,'tests/emulation')
-os.environ['RGSP_GZIP_WORK']='work/kernel-gzip-validation'
+scratch=tempfile.TemporaryDirectory()
+os.environ['RGSP_GZIP_WORK']=scratch.name
 import uboot_emulate as em
 from capstone import Cs,CS_ARCH_ARM,CS_MODE_THUMB
 from unicorn import UC_HOOK_CODE
@@ -20,7 +21,7 @@ from unicorn.arm_const import UC_ARM_REG_PC,UC_ARM_REG_LR
 cs=Cs(CS_ARCH_ARM,CS_MODE_THUMB)
 for target in sys.argv[1:] or json.loads(CATALOG.read_text())['profiles']:
  d=derive(target,Path('work')/target/'boot-prefix.img')
- root=Path('work/kernel-gzip-validation')/target;root.mkdir(parents=True,exist_ok=True)
+ root=Path(scratch.name)/target;root.mkdir(exist_ok=True)
  original=d['original_package'][d['profile']['uboot_offset']:d['profile']['uboot_offset']+d['profile']['uboot_size']]
  (root/'u-boot.bin').write_bytes(original);em.ROOT=root
  images=struct.unpack_from('<I',original,0xf798)[0]-4

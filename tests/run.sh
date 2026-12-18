@@ -1,32 +1,17 @@
 #!/bin/sh
 # Tiered test runner for BaseOS.
 # Usage: ./tests/run.sh [tier ...]
-#   host                       Offline host tests (no Docker, no prepared inputs)
-#   docker                     Offline Docker-backed tests (requires Docker/OrbStack)
+#   unit                       Unit and policy tests (default, no prepared inputs)
+#   docker                     Isolated regression tests (full Git history)
 #   prepared                   Tests requiring prepared inputs (make fetch)
-#   emulation                  Unicorn/Capstone emulation tests (Linux/venv + prepared)
+#   emulation                  Unicorn/Capstone emulation tests (prepared inputs)
 #   image <target>             QEMU boot + update roundtrip tests for a built target
 #   device <target> <addr> [p] Live on-device validation over SSH or adb
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
-pick_python() {
-	if [ -n "${BASEOS_PYTHON:-}" ]; then
-		printf '%s\n' "$BASEOS_PYTHON"
-		return
-	fi
-	for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
-		if command -v "$candidate" >/dev/null 2>&1; then
-			command -v "$candidate"
-			return
-		fi
-	done
-	echo "python3 is required" >&2
-	exit 1
-}
-
-PYTHON="$(pick_python)"
+. "$HERE/build/tools/docker-platform.sh"
 PASS=0
 FAIL=0
 FAILED_LIST=""
@@ -44,38 +29,23 @@ run_one() {
 	fi
 }
 
-run_host() {
-	for t in \
-		tests/test-audio-gating.py \
-		tests/test-audio-module.py \
-		tests/test-boot-display-metrics.py \
-		tests/test-boot-frame-metrics.py \
-		tests/test-boot-lab-shell.py \
-		tests/test-licenses.py \
-		tests/test-prepared-cache.py \
-		tests/test-rumble-pwm.py \
-		tests/test-strip-gpu-module.py \
-		tests/test-usb-audio-modules.py \
-		tests/test-verify-harvest.py; do
-		run_one "$t" "$PYTHON" "$HERE/$t"
-	done
-	for t in \
-		tests/test-baseos-init.sh \
-		tests/test-baseos-ntp.sh \
-		tests/test-boot-menu-held.sh \
-		tests/test-boot-splash-policy.sh \
-		tests/test-build-id.sh \
-		tests/test-dram-train.sh \
-		tests/test-h700-speaker-amp-load.sh \
-		tests/test-panel-refresh.sh \
-		tests/test-power-intent.sh \
-		tests/test-rtc-utc-policy.sh \
-		tests/test-startup-sound.sh \
-		tests/test-timedatectl.sh \
-		tests/test-usb-gadget-adb.sh \
-		tests/test-usb-storage-mode.sh; do
-		run_one "$t" "$HERE/$t"
-	done
+run_suite() {
+	if [ -z "${suite_image:-}" ]; then
+		suite_image="$(docker build -q --platform "$BASEOS_DOCKER_PLATFORM_HOST" "$HERE/tests")" || return 1
+	fi
+	docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+		-v "$HERE":/repo:ro "$suite_image" sh -c '
+		failed=0
+		for test do
+			echo "==> $test"
+			case "$test" in
+				*.py) python3 "$test" ;;
+				*.sh) sh "$test" ;;
+				*) exit 2 ;;
+			esac || { echo "FAILED: $test" >&2; failed=1; }
+		done
+		exit "$failed"
+	' sh "$@"
 }
 
 run_docker() {
@@ -104,33 +74,52 @@ run_docker() {
 	done
 }
 
-run_prepared() {
-	for t in \
-		tests/test-kernel-gzip.py \
-		tests/test-late-usb.py \
-		tests/test-lib-image.py; do
-		run_one "$t" "$PYTHON" "$HERE/$t"
-	done
-}
-
-run_emulation() {
-	for t in \
-		tests/emulation/test-kernel-gzip-emulation.py \
-		tests/emulation/test-fast-boot-emulation.py; do
-		run_one "$t" "$PYTHON" "$HERE/$t"
-	done
-}
-
 if [ "$#" -eq 0 ]; then
-	set -- host
+	set -- unit
 fi
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
-		host) run_host; shift ;;
+		unit|host)
+			run_one "$1" run_suite \
+				tests/test-audio-gating.py \
+				tests/test-audio-module.py \
+				tests/test-boot-display-metrics.py \
+				tests/test-boot-frame-metrics.py \
+				tests/test-boot-lab-shell.py \
+				tests/test-licenses.py \
+				tests/test-prepared-cache.py \
+				tests/test-rumble-pwm.py \
+				tests/test-strip-gpu-module.py \
+				tests/test-usb-audio-modules.py \
+				tests/test-verify-harvest.py \
+				tests/test-baseos-init.sh \
+				tests/test-baseos-ntp.sh \
+				tests/test-boot-menu-held.sh \
+				tests/test-boot-splash-policy.sh \
+				tests/test-build-id.sh \
+				tests/test-dram-train.sh \
+				tests/test-h700-speaker-amp-load.sh \
+				tests/test-panel-refresh.sh \
+				tests/test-power-intent.sh \
+				tests/test-rtc-utc-policy.sh \
+				tests/test-startup-sound.sh \
+				tests/test-timedatectl.sh \
+				tests/test-usb-gadget-adb.sh \
+				tests/test-usb-storage-mode.sh
+			shift ;;
+		prepared)
+			run_one "$1" run_suite \
+				tests/test-kernel-gzip.py \
+				tests/test-late-usb.py \
+				tests/test-lib-image.py
+			shift ;;
+		emulation)
+			run_one "$1" run_suite \
+				tests/emulation/test-kernel-gzip-emulation.py \
+				tests/emulation/test-fast-boot-emulation.py
+			shift ;;
 		docker) run_docker; shift ;;
-		prepared) run_prepared; shift ;;
-		emulation) run_emulation; shift ;;
 		image)
 			target="${2:?usage: $0 image <target>}"
 			run_one "tests/integration/test-boot-qemu.sh $target" "$HERE/tests/integration/test-boot-qemu.sh" "$target"

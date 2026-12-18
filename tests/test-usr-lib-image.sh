@@ -9,9 +9,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
 
+container_image="$(baseos_image regression)"
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
-apk add -q build-base linux-headers file
+  -v "$HERE":/repo:ro "$container_image" sh -eu <<'TEST'
 gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
 file /tmp/baseos-init | grep -q 'statically linked' || { echo "FAIL: baseos-init must be static"; exit 1; }
 grep -q 'mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL)' /repo/rootfs/src/init/mount.h \

@@ -20,14 +20,13 @@ mkdir -p "$(dirname "$OUT")"
 
 # Host-native: compiles a host test binary and writes a BMP. Explicit host
 # platform avoids a cached arm64 image on Intel.
+container_image="$(baseos_image splash)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE/rootfs/src":/src:ro -v "$HERE/rootfs/assets":/assets:ro \
   -v "$HERE/work/$TARGET":/out \
   -e WIDTH="$PROFILE_BOOTLOGO_WIDTH" -e HEIGHT="$PROFILE_BOOTLOGO_HEIGHT" \
   -e ROTATION="$PROFILE_PANEL_ROTATION_CCW" \
-  alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers pkgconf freetype-dev freetype-static \
-    zlib-static libpng-static bzip2-static brotli-static imagemagick
+  "$container_image" sh -euc '
   mkdir -p /usr/share/baseos && cp /assets/boot.ttf /usr/share/baseos/boot.ttf
   gcc -DFBSPLASH_TEST -O2 $(pkg-config --cflags freetype2) -o /tmp/fbtest \
     /src/fbsplash.c $(pkg-config --static --libs freetype2)

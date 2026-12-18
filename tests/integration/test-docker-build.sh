@@ -23,6 +23,5 @@ for helper in docker-credential-desktop docker-credential-osxkeychain; do
   ln -s "$path" "$bin/$helper"
 done
 export PATH="$bin"
-unset BASEOS_NATIVE_HOST
 "$HERE/build/prepare/fetch-prepared.sh" "$TARGET"
 "$HERE/build/scripts/build-all.sh" "$TARGET"

@@ -11,12 +11,12 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
 
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro \
   -v "$HERE/rootfs/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
   -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
-  alpine:3.20 sh -euc '
-  apk add -q python3 e2fsprogs-extra
+  "$container_image" sh -euc '
   python3 /repo/tests/test-mkupdate.py
   # Docker masks sys/firmware. Rebind only the FDT file literal in this private
   # CLI copy; production source and all update logic remain unchanged.

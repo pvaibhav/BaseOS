@@ -43,12 +43,12 @@ eval "$SOURCE_SHELL"
 
 echo "--- 2/3. p1 is an empty ext4, p3 still defers to the GPT"
 # Host-native: dd, debugfs and grep only, no device code runs here.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$WORK":/work:ro \
   -e P1_START="$SOURCE_P1_START" -e P1_SECTORS="$SOURCE_P1_SECTORS" \
   -e P3_START="$SOURCE_P3_START" -e P3_SECTORS="$SOURCE_P3_SECTORS" \
-  alpine:3.20 sh -euc '
-  apk add -q e2fsprogs-extra
+  "$container_image" sh -euc '
 
   dd if=/work/boot-prefix.img of=/tmp/p1.img bs=512 \
      skip="$P1_START" count="$P1_SECTORS" status=none

@@ -9,9 +9,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=build/tools/docker-platform.sh
 . "$HERE/build/tools/docker-platform.sh"
 
+container_image="$(baseos_image regression)"
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'TEST'
-apk add -q build-base linux-headers
+  -v "$HERE":/repo:ro "$container_image" sh -eu <<'TEST'
 gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
 
 # It must run once /dev is mounted and before GPU, updater, or background services.

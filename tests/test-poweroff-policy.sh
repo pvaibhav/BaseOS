@@ -3,9 +3,9 @@
 set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/build/tools/docker-platform.sh"
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE":/repo:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers python3 busybox-static
+  -v "$HERE":/repo:ro "$container_image" sh -euc '
   gcc -static -O2 -Wall -Wextra -Werror -o /tmp/axp-test /repo/tests/axp-off-test.c
   gcc -static -O2 -D_GNU_SOURCE -Wall -Wextra -Werror -o /tmp/input-test /repo/tests/charger-wait-test.c
   gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c

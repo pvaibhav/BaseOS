@@ -20,9 +20,9 @@ BASEOS_BUILD="$(baseos_build_id)"
 OUT="$WORK/baseos-$TARGET-$BASEOS_VERSION.bosupd"
 
 # Read filesystem metadata with the same ext4 tools used to compose the image.
+container_image="$(baseos_image filesystems)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$WORK":/work -v "$HERE/build/tools":/tools:ro alpine:3.20 sh -euc '
-  apk add -q python3 e2fsprogs-extra
+  -v "$WORK":/work -v "$HERE/build/tools":/tools:ro "$container_image" sh -euc '
   python3 /tools/mkupdate.py "/work/$1" "$2" "$3" "$4" "/work/$5"
 ' sh "$(basename "$IMAGE")" "$TARGET" "$BASEOS_VERSION" "$BASEOS_BUILD" "$(basename "$OUT")"
 

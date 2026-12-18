@@ -10,9 +10,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Host-native: the discovery path is plain C with no device dependency, so the
 # host-arch build exercises exactly the same logic as the aarch64 one.
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/rootfs/src":/src:ro alpine:3.20 sh -euc '
-  apk add -q build-base linux-headers
+  -v "$HERE/rootfs/src":/src:ro "$container_image" sh -euc '
   gcc -static -O2 -Wall -Wextra -Werror -o /usr/local/bin/axp-off /src/axp-off.c
 
   fail() { echo "FAIL: $1" >&2; exit 1; }

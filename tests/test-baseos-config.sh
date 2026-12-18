@@ -147,9 +147,9 @@ check_runtime Last false
 # Exercise baseos-init's real config caching, stamp invalidation, USB storage
 # mode, and failed USB-prepare fallback in a disposable chroot.
 . "$HERE/build/tools/docker-platform.sh"
+container_image="$(baseos_image regression)"
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE":/repo:ro alpine:3.20 sh -eu <<'CHROOT_TEST'
-apk add -q build-base linux-headers busybox-static
+  -v "$HERE":/repo:ro "$container_image" sh -eu <<'CHROOT_TEST'
 gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
