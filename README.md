@@ -20,11 +20,14 @@ All 11 Anbernic H700 handhelds are supported:
 
 ## Startup time
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](docs/assets/boot-times.svg)
+![Total BaseOS startup time across releases, from about 6.7 seconds to 2.26 seconds in v1.7.0 pre-release](docs/assets/boot-times.svg)
 
-Times include kernel loading but not frontend loading. In v1.6.0, BaseOS starts
-in 2.58 seconds on the RG SP and 2.61 seconds on the RG28XX. Power-on to Slot's
-first frame on the RG SP takes about 5 seconds.
+Times measure power-on to frontend handoff (bootloader and kernel included,
+before the frontend starts). BaseOS hands off to the frontend in 2.58 seconds on
+the RG SP and 2.61 seconds on the RG28XX in v1.6.x, and in 2.26 seconds on the
+RG28XX in the v1.7.0 pre-release. Including frontend bring-up, power-on to
+NextUI takes 3.38 seconds on the RG28XX (v1.7.0 pre-release) and power-on to
+Slot's first frame takes about 5 seconds on the RG SP (v1.6.x).
 
 ## Features
 
