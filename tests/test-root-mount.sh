@@ -81,6 +81,48 @@ rm /tmp/ch/sys/fs/ext4/mmcblk0p5/errors_count
 run
 [ ! -s /tmp/ch/run/events ] || fail "missing counter ran commands: $(cat /tmp/ch/run/events)"
 echo 'ok: missing checker or error counter leaves ro root cleanly intact'
+
+# The vendor exFAT driver takes FAT32 cards too and loses files on them, so such a
+# card must never reach it, not even after the FAT driver has refused it. Files
+# stand in for the cards here; every mount is refused and written down.
+cat > /tmp/cards.c <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#undef S_ISBLK
+#define S_ISBLK(mode) S_ISREG(mode)
+static int refuse(const char *dev, const char *dir, const char *type, unsigned long flags, const void *opts)
+{
+	(void)flags; (void)opts;
+	if (strcmp(dir, "/mnt/sdcard") == 0) {
+		FILE *events = fopen("/run/events", "a");
+		fprintf(events, "%s %s\n", dev, type);
+		fclose(events);
+	}
+	return -1;
+}
+#define mount refuse
+#include "/repo/rootfs/src/baseos-init.c"
+C
+gcc -D_GNU_SOURCE= -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /tmp/cards.c
+{ printf '\353X\220mkdosfs\0\0\002\040'; head -c 498 /dev/zero; } > /tmp/fat32
+{ printf '\353X\220EXFAT   \0\002\040'; head -c 498 /dev/zero; } > /tmp/fat32-named-exfat
+{ printf '\353v\220EXFAT   '; head -c 501 /dev/zero; } > /tmp/exfat
+for slot in mmcblk0p7 mmcblk1p1; do
+	for format in fat32 fat32-named-exfat exfat; do
+		setup_chroot
+		printf 'rootfs / rootfs rw 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
+		cp "/tmp/$format" "/tmp/ch/dev/$slot"
+		run
+		tried="$(sort -u /tmp/ch/run/events | tr '\n' ' ')"
+		case "${format%%-*} $tried" in
+			"fat32 /dev/$slot vfat "|"exfat "*"/dev/$slot exfat "*) ;;
+			*) fail "$format card in $slot: tried $tried" ;;
+		esac
+	done
+done
+echo 'ok: FAT32 cards never reach the exFAT driver, exFAT cards do'
 TEST
 
 # Read-only root must pre-create /mnt/boot so tools like NextUI Bootlogo.pak

@@ -214,8 +214,7 @@ static int preread_exfat_bitmap(const char *dev)
     static unsigned char buf[128 * 1024];
     uint32_t heap, clusters;
     int size = 512, fd = open(dev, O_RDONLY | O_CLOEXEC);
-    if (fd < 0 || ioctl(fd, BLKBSZSET, &size) < 0 || pread(fd, buf, 512, 0) != 512 ||
-        memcmp(buf + 3, "EXFAT   ", 8) != 0)
+    if (fd < 0 || ioctl(fd, BLKBSZSET, &size) < 0 || pread(fd, buf, 512, 0) != 512)
         return fd;
     memcpy(&heap, buf + 88, 4);
     memcpy(&clusters, buf + 92, 4);
@@ -224,13 +223,21 @@ static int preread_exfat_bitmap(const char *dev)
     return fd;
 }
 
-static int try_mount_card(const char *dev, const char *fstype)
+/* The vendor kernel's exFAT driver takes FAT32 cards too, but there it finds
+ * "System" when asked for "System.new", so a frontend that removes its leftovers
+ * deletes the original. It treats a card as FAT when any of bytes 11 to 63 is
+ * set; exFAT keeps them zero. */
+static int try_mount_card(const char *dev)
 {
-    int fd = strcmp(fstype, "exfat") == 0 ? preread_exfat_bitmap(dev) : -1;
-    int rc = mount(dev, "/mnt/sdcard", fstype, MS_NOATIME,
-                   strcmp(fstype, "vfat") == 0 ? "utf8,shortname=mixed" : NULL);
-    if (fd >= 0) close(fd);
-    return rc;
+    static const char zeros[53];
+    char start[65];
+    if (read_small_file(dev, start, sizeof(start)) == 64 && memcmp(start + 11, zeros, 53) == 0) {
+        int fd = preread_exfat_bitmap(dev);
+        int rc = mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
+        if (fd >= 0) close(fd);
+        return rc;
+    }
+    return mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed");
 }
 
 static int has_extension_file(const char *dir_path, const char *ext)
@@ -254,34 +261,18 @@ static int has_extension_file(const char *dir_path, const char *ext)
     return found;
 }
 
-static int mount_frontend_card(int *tf1_out, char *fstype_out, size_t fcap,
-                               char *prev_fstype_out, size_t pcap)
+static int mount_frontend_card(int *tf1_out)
 {
-    *tf1_out = 0;
-    fstype_out[0] = '\0';
-    prev_fstype_out[0] = '\0';
-    /* Avoid blocking on /data's mountpoint lock if /data is still mounting. */
-    if (access("/run/data-mounted", F_OK) == 0 &&
-        read_small_file(CACHE_FSTYPE, prev_fstype_out, pcap) > 0)
-        trim_ws(prev_fstype_out);
     const char *devs[2] = {"/dev/mmcblk1p1", "/dev/mmcblk0p7"};
     for (int i = 0; i < 2; i++) {
         if (!is_block_device(devs[i])) continue;
-        /* The type of the last start, then what the card most likely is. When all
-         * fail, repair FAT32 and try again. NTFS is left out: this kernel cannot
-         * create files on it. */
-        const char *types[] = {prev_fstype_out, i ? "vfat" : "exfat", i ? "exfat" : "vfat",
-                               "ext4", "f2fs", NULL, "vfat", "exfat"};
-        for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
-            if (!types[t]) {
-                char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};
-                if (is_executable(f_argv[0])) (void)run_cmd_wait(f_argv, 1);
-            } else if (types[t][0] && try_mount_card(devs[i], types[t]) == 0) {
-                snprintf(fstype_out, fcap, "%s", types[t]);
-                *tf1_out = (i == 1);
-                return 1;
-            }
+        *tf1_out = i;
+        if (try_mount_card(devs[i]) == 0) return 1;
+        if (is_executable("/usr/sbin/fsck.fat")) {
+            char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};
+            (void)run_cmd_wait(f_argv, 1);
         }
+        if (try_mount_card(devs[i]) == 0) return 1;
     }
     return 0;
 }

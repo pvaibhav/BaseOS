@@ -5,7 +5,6 @@
 #define CACHE_CONF "/data/baseos-config.cache"
 #define CACHE_SHADOW "/data/baseos-shadow.cache"
 #define CACHE_STAMP "/data/baseos-config.stamp"
-#define CACHE_FSTYPE "/data/last-card-fstype"
 
 static int valid_hostname(const char *s)
 {

@@ -213,7 +213,6 @@ static int run_sysinit(void)
     (void)mkdir("/data", 0755);
     if (mount("/dev/mmcblk0p6", "/data", "ext4", MS_NOATIME, NULL) != 0)
         (void)mount("tmpfs", "/data", "tmpfs", 0, NULL);
-    (void)write_file_mode("/run/data-mounted", "1\n", 2, 0644);
     (void)mkdir("/data/bluetooth", 0755);
     (void)mkdir("/data/bluealsa", 0755);
     (void)mkdir("/data/dropbear", 0755);
@@ -268,15 +267,11 @@ static int run_sysinit(void)
 
     if (!usb_storage_mode) {
         int tf1_on_sdcard = 0;
-        char fstype[16] = "", prev_fstype[16] = "";
-        int card_mounted = mount_frontend_card(&tf1_on_sdcard, fstype, sizeof(fstype),
-                                               prev_fstype, sizeof(prev_fstype));
+        int card_mounted = mount_frontend_card(&tf1_on_sdcard);
         char link_buf[64];
         ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
         if (ln < 0 || (size_t)ln != 11 || memcmp(link_buf, "/mnt/sdcard", 11) != 0)
             symlink_force("/mnt/sdcard", "/mnt/SDCARD");
-        if (card_mounted && fstype[0] && strcmp(fstype, prev_fstype) != 0)
-            (void)write_file_mode(CACHE_FSTYPE, fstype, strlen(fstype), 0644);
 
         /* Scan TF1 synchronously for baseos.conf, *.bosupd, and startup_sound.wav
          * so updated credentials/headphone_pop_fix take effect immediately and
