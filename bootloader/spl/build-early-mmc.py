@@ -265,6 +265,7 @@ cd {shlex.quote(mount)}
 {resume_command}make CROSS_COMPILE=aarch64-linux-gnu- anbernic_rg35xx_h700_defconfig > ../configure.log 2>&1
 scripts/config --set-val SPL_BSS_START_ADDR 0x30000 --set-val SPL_BSS_MAX_SIZE 0x4000 --enable SPL_MMC_WRITE
 scripts/config --disable AXP_DISABLE_BOOT_ON_POWERON --disable SPL_FIT --disable SPL_LOAD_FIT --disable SPL_OF_LIBFDT
+scripts/config --set-val BAUDRATE 1500000
 make CROSS_COMPILE=aarch64-linux-gnu- olddefconfig >> ../configure.log 2>&1
 make HOSTCC=/usr/bin/gcc HOSTCXX=/usr/bin/g++ CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS='{flags}' -j8 spl/u-boot-spl.bin > ../build.log 2>&1
 '''

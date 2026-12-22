@@ -122,6 +122,8 @@ def model_policy(target, inventory):
         return values[key]
     command = re.sub(r"\$\{([^}]+)\}", expand, command)
     assert "${" not in command and "disp_reserve=" not in command
+    # The early console would print about 20 ms of messages; the kernel log keeps them all.
+    command = command.replace("earlyprintk=sunxi-uart,0x05000000 ", "")
     command += (" androidboot.mode=normal androidboot.serialno=@SERIAL@"
                 " androidboot.hardware=sun50iw9p1 boot_type=1 androidboot.boot_type=1"
                 " androidboot.secure_os_exist=0 gpt=1 " + vendor_version_message(toc_items(package)["u-boot"]) +
@@ -250,15 +252,16 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
     monitor = toc["monitor"]
     (output / "monitor.bin").write_bytes(monitor)
     # Firmware keeps untouched stock toc["dtb"] at 0x4a200000; only image.bin's
-    # Linux FDT defers sdc1 and appends non-blocking bootargs optimizations.
+    # Linux FDT differs: it defers sdc1 and skips waiting for rails that are always on.
     linux_dtb = bytearray(toc["dtb"])
     fdt_mod.replace(linux_dtb, "sdmmc@04021000", "status", b"okay\0", b"late\0")
+    for rail in ("dcdc1", "dcdc2", "dcdc3", "aldo3", "aldo4", "bldo2", "cldo3", "vmid"):
+        fdt_mod.replace(linux_dtb, f"regulators@0/{rail}", "regulator-enable-ramp-delay",
+                        struct.pack(">I", 1000), struct.pack(">I", 0))
     parts[4] = bytes(linux_dtb)
-    extra_cmdline = b"initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop"
-    base_cmdline = original[64:576].split(b"\0")[0]
-    image_cmdline = (base_cmdline + b" " + extra_cmdline) if base_cmdline else extra_cmdline
-    assert len(image_cmdline) < 512, f"image cmdline too long: {len(image_cmdline)}"
-    image = kg.join(original[:2048], parts, image_cmdline)
+    cmdline = (b"loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1 rootfstype=ext4 elevator=noop"
+               b" initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init")
+    image = kg.join(original[:2048], parts, cmdline)
     assert len(image) <= 0x1000000 and len(image) % 512 == 0
     (output / "image.bin").write_bytes(image)
     (output / "kernel.bin").write_bytes(kernel)
@@ -488,7 +491,7 @@ SECTIONS {
                   source_monitor_sha256=source_monitor_sha256,
                   monitor_psci_probe=kernel_probes, kernel_initcall_probe=kernel_probes, monitor_sha256=sha(monitor),
                   kernel_dtb_source="prepared-toc1", kernel_dtb_sha256=sha(toc["dtb"]),
-                  linux_dtb_sha256=sha(parts[4]), late_sdc1=True, extra_cmdline=extra_cmdline.decode(),
+                  linux_dtb_sha256=sha(parts[4]), late_sdc1=True, image_cmdline=cmdline.decode(),
                   durable_install_eligible=False)
     if persistent or raw_capsule:
         report["source_boot0_sha256"] = sha(source_boot0)

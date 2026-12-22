@@ -142,10 +142,14 @@ the OTG port failed to enumerate as a USB device and adb stopped working.
 Leaving EHCI 2 enabled keeps USB device mode working reliably. (One minor side
 effect is that USB bus numbers shift because EHCI 2 registers first as `usb1`.)
 
-In 1.6.x release images, the Linux device tree inside the native loader's
-`image.bin` also sets `sdmmc@04021000` (`sdc1`, the Wi-Fi SDIO host) to `late`
-and adds `initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop`
-to the kernel command line. On Wi-Fi models, `h700_late_sdc1.ko` starts `sdc1`
+Since 1.6.0, the Linux device tree inside the native loader's
+`image.bin` also sets `sdmmc@04021000` (`sdc1`, the Wi-Fi SDIO host) to `late`,
+and the kernel command line adds
+`initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop`. That device
+tree also sets the 1 ms switch-on delay of the eight always-on power rails to 0,
+because the kernel would sleep 10 ms for each, and the command line leaves out
+`earlyprintk`. The loader's first stage talks on the serial port at 1500000 baud;
+Linux still uses 115200. On Wi-Fi models, `h700_late_sdc1.ko` starts `sdc1`
 in the background right before `8821cs.ko` loads; non-Wi-Fi models never load
 it. The stock fallback boot files stay unchanged.
 
