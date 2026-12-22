@@ -77,11 +77,10 @@ replacing the boot-resource artwork separately.
 | first frontend install | `INSTALLING FRONTEND` | boot stage 85 |
 | frontend update | `UPDATING FRONTEND` | boot stage 85 |
 | installer cannot run | `INSTALL FAILED: SEE BASEOS-BOOT.LOG` | none |
-| no frontend or installer on the only card | `ADD FRONTEND TO SD CARD` | none |
-| no frontend or installer on the card in TF2 | `ADD FRONTEND TO TF2 CARD` | none |
-| card in TF2 refused, with a known format other than FAT32 or exFAT | `CANNOT READ TF2 CARD: USE FAT32` | none |
-| any other card refused, in TF1 or TF2 | `CANNOT READ TF1 CARD: CHECK IT ON A PC`, `CANNOT READ TF2 CARD: CHECK IT ON A PC` | none |
-| card put into TF2 after the start | `RESTART TO USE TF2 CARD` | none |
+| no frontend or installer on the card | `ADD FRONTEND TO SD CARD` | none |
+| card refused, with a known format other than FAT32 or exFAT | `WRONG CARD FORMAT` | none |
+| any other card refused | `SD CARD CORRUPTED, PLEASE CHECK` | none |
+| card changed while waiting, but the old one is still busy | `PRESS RESET TO CONTINUE` | none |
 | one-time v1.4.0 boot-pair migration | `OPTIMISING STARTUP: KEEP POWER ON` | none |
 | installing the fast native boot loader | `SPEEDING UP BOOT` | none |
 | boot areas written but not verified | `BOOT UPDATE FAILED: KEEP POWER ON` | none |

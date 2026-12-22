@@ -87,9 +87,10 @@ it. The user then:
    volume with `README.txt` and `baseos.conf`;
 2. copies a frontend onto it. For NextUI, that is `MinUI.zip` and any
    `nextui.*.pakz` files;
-3. reboots the handheld.
+3. puts the card back and starts the handheld. A card put into TF2 while the
+   message is on the screen is used within a few seconds, without a restart.
 
-On the next normal boot, `frontend-session` extracts `.tmp_update/h700.sh` from
+`frontend-session` then extracts `.tmp_update/h700.sh` from
 `MinUI.zip` when needed and runs that frontend installer. Pending `*.pakz` files
 also trigger it. BaseOS shows a static installation or update pill; see
 [boot splash](04-boot-splash.md).
