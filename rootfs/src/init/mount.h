@@ -218,15 +218,16 @@ static void wait_for_tf2(void)
 
 /* The vendor kernel's exFAT driver takes FAT32 cards too, but there it finds
  * "System" when asked for "System.new", so a frontend that removes its leftovers
- * deletes the original. It treats a card as FAT when any of bytes 11 to 63 is
- * set; exFAT keeps them zero. */
+ * deletes the original. A damaged FAT32 card must not reach it either: it treats
+ * a card as FAT when any of bytes 11 to 63 is set. exFAT keeps them zero. */
 static int try_mount_card(const char *dev)
 {
     static const char zeros[53];
     char start[65];
-    if (read_small_file(dev, start, sizeof(start)) == 64 && memcmp(start + 11, zeros, 53) == 0)
-        return mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
-    return mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed");
+    if (mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed") == 0) return 0;
+    if (read_small_file(dev, start, sizeof(start)) != 64 || memcmp(start + 11, zeros, 53) != 0)
+        return -1;
+    return mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
 }
 
 static int has_extension_file(const char *dir_path, const char *ext)
