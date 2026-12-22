@@ -151,7 +151,7 @@ L 574.952727 157.0666
    </g>
    <g id="line2d_16">
     <path d="M 574.952727 157.0666 
-L 645.643636 163.8403 
+L 645.643636 162.9936 
 " clip-path="url(#p77cb5bfd8e)" style="fill: none; stroke: #0f766e; stroke-width: 3; stroke-dasharray: 4, 4; stroke-linecap: butt"/>
    </g>
    <g id="text_11">
@@ -173,7 +173,7 @@ L 645.643636 163.8403
     <text style="fill: #0f766e; font: 700 12px 'DejaVu Sans'; text-anchor: middle" x="433.570909" y="112.8912">4.1 s</text>
     <text style="fill: #0f766e; font: 700 12px 'DejaVu Sans'; text-anchor: middle" x="504.261818" y="132.7891">3.16 s</text>
     <text style="fill: #0f766e; font: 700 12px 'DejaVu Sans'; text-anchor: middle" x="574.952727" y="145.0666">2.58 s</text>
-    <text style="fill: #0f766e; font: italic 700 12px 'DejaVu Sans'; text-anchor: middle" x="645.643636" y="151.8403">2.26 s</text>
+    <text style="fill: #0f766e; font: italic 700 12px 'DejaVu Sans'; text-anchor: middle" x="645.643636" y="150.9936">2.3 s</text>
    </g>
    <g id="PathCollection_1">
     <defs>
@@ -198,7 +198,7 @@ z
      <use xlink:href="#ma0ba91abdd" x="433.570909" y="124.8912" style="fill: #0f766e; stroke: #ffffff; stroke-width: 1.3"/>
      <use xlink:href="#ma0ba91abdd" x="504.261818" y="144.7891" style="fill: #0f766e; stroke: #ffffff; stroke-width: 1.3"/>
      <use xlink:href="#ma0ba91abdd" x="574.952727" y="157.0666" style="fill: #0f766e; stroke: #ffffff; stroke-width: 1.3"/>
-     <circle cx="645.643636" cy="163.8403" r="4.031129" style="fill: #ffffff; stroke: #0f766e; stroke-width: 2.2"/>
+     <circle cx="645.643636" cy="162.9936" r="4.031129" style="fill: #ffffff; stroke: #0f766e; stroke-width: 2.2"/>
     </g>
    </g>
   </g>
