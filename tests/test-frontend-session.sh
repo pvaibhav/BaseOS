@@ -27,7 +27,7 @@ echo mountpoint >> /tmp/mountpoint.log
 EOF
 cat > /usr/local/bin/mount <<'EOF'
 #!/bin/sh
-echo mount >> /tmp/mount.log
+echo "$*" >> /tmp/mount.log
 exit 1
 EOF
 cat > /usr/local/bin/sleep <<'EOF'
@@ -488,6 +488,31 @@ grep -q ' no card mounted after 15s$' "$RAM_LOG"
 grep -q ' no card mounted — waiting for insertion$' "$RAM_LOG"
 no_legacy_logs
 echo 'ok: a missing card uses RAM logging and leaves card files and expansion diagnostics untouched'
+
+# "mount -t auto" also tries the vendor exFAT driver, which takes FAT cards and
+# loses files on them. Only cards that are readable and not FAT may get that far.
+mknod /dev/mmcblk0p7 b 179 7
+printf '#!/bin/sh\nexec /usr/bin/cmp "$1" "$2" "$3" /tmp/first-sector "$5" "$6"\n' > /usr/local/bin/cmp
+chmod 755 /usr/local/bin/cmp
+for card in fat unreadable empty exfat ext4; do
+	reset
+	: > /tmp/no-card
+	rm -f /tmp/first-sector
+	case "$card" in
+		fat) { printf '\353X\220mkdosfs\0\0\002\040'; head -c 498 /dev/zero; } > /tmp/first-sector ;;
+		empty) : > /tmp/first-sector ;;
+		exfat) { printf '\353v\220EXFAT   '; head -c 501 /dev/zero; } > /tmp/first-sector ;;
+		ext4) head -c 512 /dev/zero > /tmp/first-sector ;;
+	esac
+	run_session
+	grep -q '^-t vfat ' /tmp/mount.log
+	case "$card" in
+		exfat|ext4) grep -q '^-t auto ' /tmp/mount.log ;;
+		*) ! grep -q '^-t auto ' /tmp/mount.log ;;
+	esac || { echo "FAIL: $card card: $(sort -u /tmp/mount.log)" >&2; exit 1; }
+done
+rm -f /dev/mmcblk0p7 /usr/local/bin/cmp /tmp/first-sector
+echo 'ok: a FAT or unreadable card never gets the automatic choice of driver'
 
 for state in ready failed; do
 	reset
