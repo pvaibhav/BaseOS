@@ -71,11 +71,6 @@ static void mount_usr_lib(void)
         close(img_fd);
         goto fail;
     }
-    struct loop_info64 info;
-    memset(&info, 0, sizeof(info));
-    info.lo_flags = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR;
-    snprintf((char *)info.lo_file_name, sizeof(info.lo_file_name), "%s", USR_LIB_IMAGE);
-    (void)ioctl(lfd, LOOP_SET_STATUS64, &info);
     int mrc = mount(loop_path, "/usr/lib", "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID, NULL);
     close(lfd);
     close(img_fd);
