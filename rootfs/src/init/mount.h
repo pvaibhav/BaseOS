@@ -216,9 +216,15 @@ static void wait_for_tf2(void)
     }
 }
 
-static int try_mount_card(const char *dev, const char *fstype)
+/* The vendor kernel's exFAT driver takes FAT32 cards too, but there it finds
+ * "System" when asked for "System.new", so a frontend that removes its leftovers
+ * deletes the original. It treats a card as FAT when any of bytes 11 to 63 is
+ * set; exFAT keeps them zero. */
+static int try_mount_card(const char *dev)
 {
-    if (strcmp(fstype, "exfat") == 0)
+    static const char zeros[53];
+    char start[65];
+    if (read_small_file(dev, start, sizeof(start)) == 64 && memcmp(start + 11, zeros, 53) == 0)
         return mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
     return mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed");
 }
@@ -276,51 +282,18 @@ static void spawn_usr_lib_readahead(void)
     _exit(0);
 }
 
-static int mount_frontend_card(int *tf1_out, char *fstype_out, size_t fcap,
-                               char *prev_fstype_out, size_t pcap)
+static int mount_frontend_card(int *tf1_out)
 {
-    *tf1_out = 0;
-    fstype_out[0] = '\0';
-    prev_fstype_out[0] = '\0';
-    /* Avoid blocking on /data's mountpoint lock if /data is still mounting. */
-    if (access("/run/data-mounted", F_OK) == 0 &&
-        read_small_file(CACHE_FSTYPE, prev_fstype_out, pcap) > 0)
-        trim_ws(prev_fstype_out);
     const char *devs[2] = {"/dev/mmcblk1p1", "/dev/mmcblk0p7"};
     for (int i = 0; i < 2; i++) {
         if (!is_block_device(devs[i])) continue;
-        /* When cached fstype exists, probe it first; otherwise probe exfat first
-         * on TF2 (mmcblk1p1) and vfat first on TF1 (mmcblk0p7). */
-        const char *first_fs;
-        if (prev_fstype_out[0])
-            first_fs = (strcmp(prev_fstype_out, "exfat") == 0) ? "exfat" : "vfat";
-        else
-            first_fs = (i == 0) ? "exfat" : "vfat";
-        const char *second_fs = (strcmp(first_fs, "exfat") == 0) ? "vfat" : "exfat";
-        if (try_mount_card(devs[i], first_fs) == 0) {
-            snprintf(fstype_out, fcap, "%s", first_fs);
-            *tf1_out = (i == 1);
-            return 1;
-        }
-        if (try_mount_card(devs[i], second_fs) == 0) {
-            snprintf(fstype_out, fcap, "%s", second_fs);
-            *tf1_out = (i == 1);
-            return 1;
-        }
+        *tf1_out = i;
+        if (try_mount_card(devs[i]) == 0) return 1;
         if (is_executable("/usr/sbin/fsck.fat")) {
             char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};
             (void)run_cmd_wait(f_argv, 1);
         }
-        if (try_mount_card(devs[i], "vfat") == 0) {
-            snprintf(fstype_out, fcap, "vfat");
-            *tf1_out = (i == 1);
-            return 1;
-        }
-        if (try_mount_card(devs[i], "exfat") == 0) {
-            snprintf(fstype_out, fcap, "exfat");
-            *tf1_out = (i == 1);
-            return 1;
-        }
+        if (try_mount_card(devs[i]) == 0) return 1;
     }
     return 0;
 }

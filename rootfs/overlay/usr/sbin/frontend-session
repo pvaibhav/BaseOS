@@ -118,6 +118,9 @@ while ! mountpoint -q "$SD" 2>/dev/null; do
 	for dev in /dev/mmcblk1p1 /dev/mmcblk0p7; do
 		[ -b "$dev" ] || continue
 		mount -t vfat -o rw,utf8,noatime,shortname=mixed "$dev" "$SD" 2>/dev/null && break
+		# "auto" gets to the exFAT driver, which loses files on FAT cards: the ones
+		# with anything but zeros here (see init/mount.h).
+		cmp -s -n 53 "$dev" /dev/zero 11 || continue
 		mount -t auto -o noatime "$dev" "$SD" 2>/dev/null && break
 	done
 	mountpoint -q "$SD" 2>/dev/null && break
