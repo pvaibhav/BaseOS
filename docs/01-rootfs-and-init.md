@@ -72,8 +72,10 @@ packs early kernel modules and frontend startup libraries contiguously at byte 0
 (higher priorities first) ahead of cold libraries and firmware. `baseos-init` mounts
 the file read-only over `/usr/lib` through a loop device right after handling
 the root filesystem. Everything `baseos-init` runs before that is static:
-itself and the bundled `e2fsck`. A bare rootfs tree, such as the one the QEMU test
-boots, has no image file and keeps its libraries in the directory.
+itself and the bundled `e2fsck`. On two-card (TF2) boots, `baseos-init` streams
+the 14 MiB hot prefix sequentially at idle priority while `sdc0` is idle so
+frontend libraries are already in page cache. A bare rootfs tree, such as the one
+the QEMU test boots, has no image file and keeps its libraries in the directory.
 
 The image exists because the card is slow. It reads about 20 MB/s, and a
 frontend loads most of the 19 MB GPU library before it can draw. The image
@@ -148,7 +150,8 @@ delegates maintenance, migration, installer, trial, and respawn sessions to
    `native-health --sync-wake-dram` (logging failures to `/data/baseos-boot.log`),
    and attach `h700_speaker_amp.ko` with the resolved `headphone_pop_fix` value.
    Defer `/mnt/system` unmount (~60 ms RCU wait) and optional startup sound to
-   an adopted background child. Storage mode runs `baseos-config /dev/null`
+   an adopted background child, and start idle 14 MiB prefix prefetch of
+   `usr-lib.sqfs` on two-card boots. Storage mode runs `baseos-config /dev/null`
    and skips card access, updates, wake DRAM sync, audio repair, and startup sound.
 6. Start background services: `h700_rumble_pwm.ko`, `h700_panel_refresh.ko`,
    `baseos-udevd`, UTC `hwclock -u -s`, `baseos-wifi-init` on targets with Wi-Fi

@@ -324,6 +324,11 @@ static int run_sysinit(void)
         /* Defer /mnt/system unmount (~60 ms RCU wait) and optional startup sound
          * to an adopted child after amp attach, matching the legacy init flow. */
         spawn_system_cleanup(system_mounted, has_sound);
+
+        /* Pre-read sorted usr-lib.sqfs hot prefix only on two-card (TF2) boots
+         * where sdc0 is idle while sdc2 serves the frontend. */
+        if (card_mounted && !tf1_on_sdcard)
+            spawn_usr_lib_readahead();
     }
 
     char wifi_s[16], bt_s[16];

@@ -3,6 +3,11 @@
 #define BASEOS_INIT_MOUNT_H
 
 #define USR_LIB_IMAGE "/usr/share/baseos/usr-lib.sqfs"
+/* Sorted usr-lib.sqfs packs early modules + NextUI's 16 startup libraries in
+ * one contiguous ~14 MiB prefix starting at byte 0. Pre-reading the raw backing
+ * file into the page cache while sdc0 is idle avoids squashfs's single
+ * decompressor mutex and lets loop0 serve startup libraries from RAM. */
+#define USR_LIB_HOT_BYTES (14u * 1024u * 1024u)
 
 static void check_proc_mounts(int *dev_is_devtmpfs, int *root_is_ro)
 {
@@ -259,6 +264,38 @@ static int has_extension_file(const char *dir_path, const char *ext)
     }
     closedir(d);
     return found;
+}
+
+static void spawn_usr_lib_readahead(void)
+{
+    if (!is_regular_file(USR_LIB_IMAGE)) return;
+    pid_t pid = fork();
+    if (pid != 0) return;
+    pid_t grand = fork();
+    if (grand != 0) _exit(0);
+    (void)nice(19);
+    (void)syscall(SYS_ioprio_set, 1, 0, 3 << 13);
+    int fd = open(USR_LIB_IMAGE, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        /* Linux 4.9 clamps single readahead() calls to bdi->ra_pages (128 KiB),
+         * so stream the sorted hot prefix sequentially with buffered reads. */
+        const size_t chunk_cap = 256u * 1024u;
+        unsigned char *buf = malloc(chunk_cap);
+        if (buf) {
+            size_t done = 0;
+            while (done < USR_LIB_HOT_BYTES) {
+                size_t want = USR_LIB_HOT_BYTES - done;
+                if (want > chunk_cap) want = chunk_cap;
+                ssize_t n = read(fd, buf, want);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                done += (size_t)n;
+            }
+            free(buf);
+        }
+        close(fd);
+    }
+    _exit(0);
 }
 
 static int mount_frontend_card(int *tf1_out)
