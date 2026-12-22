@@ -213,9 +213,8 @@ static void wait_for_tf2(void)
 
 static int try_mount_card(const char *dev, const char *fstype)
 {
-    if (strcmp(fstype, "exfat") == 0)
-        return mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
-    return mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed");
+    return mount(dev, "/mnt/sdcard", fstype, MS_NOATIME,
+                 strcmp(fstype, "vfat") == 0 ? "utf8,shortname=mixed" : NULL);
 }
 
 static int has_extension_file(const char *dir_path, const char *ext)
@@ -284,37 +283,20 @@ static int mount_frontend_card(int *tf1_out, char *fstype_out, size_t fcap,
     const char *devs[2] = {"/dev/mmcblk1p1", "/dev/mmcblk0p7"};
     for (int i = 0; i < 2; i++) {
         if (!is_block_device(devs[i])) continue;
-        /* When cached fstype exists, probe it first; otherwise probe exfat first
-         * on TF2 (mmcblk1p1) and vfat first on TF1 (mmcblk0p7). */
-        const char *first_fs;
-        if (prev_fstype_out[0])
-            first_fs = (strcmp(prev_fstype_out, "exfat") == 0) ? "exfat" : "vfat";
-        else
-            first_fs = (i == 0) ? "exfat" : "vfat";
-        const char *second_fs = (strcmp(first_fs, "exfat") == 0) ? "vfat" : "exfat";
-        if (try_mount_card(devs[i], first_fs) == 0) {
-            snprintf(fstype_out, fcap, "%s", first_fs);
-            *tf1_out = (i == 1);
-            return 1;
-        }
-        if (try_mount_card(devs[i], second_fs) == 0) {
-            snprintf(fstype_out, fcap, "%s", second_fs);
-            *tf1_out = (i == 1);
-            return 1;
-        }
-        if (is_executable("/usr/sbin/fsck.fat")) {
-            char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};
-            (void)run_cmd_wait(f_argv, 1);
-        }
-        if (try_mount_card(devs[i], "vfat") == 0) {
-            snprintf(fstype_out, fcap, "vfat");
-            *tf1_out = (i == 1);
-            return 1;
-        }
-        if (try_mount_card(devs[i], "exfat") == 0) {
-            snprintf(fstype_out, fcap, "exfat");
-            *tf1_out = (i == 1);
-            return 1;
+        /* The type of the last start, then what the card most likely is. When all
+         * fail, repair FAT32 and try again. NTFS is left out: this kernel cannot
+         * create files on it. */
+        const char *types[] = {prev_fstype_out, i ? "vfat" : "exfat", i ? "exfat" : "vfat",
+                               "ext4", "f2fs", NULL, "vfat", "exfat"};
+        for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
+            if (!types[t]) {
+                char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};
+                if (is_executable(f_argv[0])) (void)run_cmd_wait(f_argv, 1);
+            } else if (types[t][0] && try_mount_card(devs[i], types[t]) == 0) {
+                snprintf(fstype_out, fcap, "%s", types[t]);
+                *tf1_out = (i == 1);
+                return 1;
+            }
         }
     }
     return 0;
