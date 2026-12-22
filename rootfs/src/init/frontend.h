@@ -135,7 +135,9 @@ static int run_frontend(void)
             return fallback_frontend_session();
         trim_ws(gen);
         snprintf(done_path, sizeof(done_path), "/data/boot-native-v1/done-%s", gen);
-        if (access(done_path, F_OK) != 0)
+        /* A stock start: the session checks whether to try the fast loader again. */
+        if (access(done_path, F_OK) != 0 ||
+            access("/sys/firmware/devicetree/base/chosen/baseos,native-boot", F_OK) != 0)
             return fallback_frontend_session();
     }
 

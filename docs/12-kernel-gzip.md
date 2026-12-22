@@ -82,9 +82,11 @@ the **stock latch** — a flag that survives a reset:
 On a normal boot after a system update that changed the fast loader, that one
 automatic stock fallback is expected: it lets `baseos-boot-migrate` install the
 new fast loader generation safely before handing off to your frontend. If a
-fast loader fails on its own (not because of a generation upgrade), BaseOS
-records the failure and leaves the handheld on the stock fallback loader for
-that release rather than looping forever.
+fast start fails on its own, for example because power was cut, the stock start
+that follows runs `baseos-boot-migrate` again. It checks the installed files and
+clears the latch, so the next start tries the fast loader again. After three such
+retries, the handheld stays on the stock fallback loader for that release rather
+than looping forever.
 
 ### Per-unit sleep/wake memory sync
 

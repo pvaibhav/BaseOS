@@ -39,7 +39,16 @@ boot_steps_done=1
 [ -e /data/boot-pair-v2/complete ] || boot_steps_done=0
 if [ -r /usr/share/baseos/native/generation ]; then
 	read -r native_generation < /usr/share/baseos/native/generation || native_generation=
-	[ -e "/data/boot-native-v1/done-$native_generation" ] || boot_steps_done=0
+	native_done=/data/boot-native-v1/done-$native_generation
+	# A stock start with the chip's latch held: the last fast start did not finish,
+	# for example because power was cut. The helper checks the files again and lets
+	# the next start try once more.
+	if [ ! -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ] \
+		&& grep -q '^installed' "$native_done" 2>/dev/null \
+		&& /usr/sbin/native-health --stock-latch | grep -q held; then
+		rm -f "$native_done"
+	fi
+	[ -e "$native_done" ] || boot_steps_done=0
 fi
 if [ "$boot_steps_done" = 0 ] && [ ! -s /run/usb-storage-device ] \
 	&& [ -x /usr/sbin/baseos-boot-migrate ]; then

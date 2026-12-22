@@ -630,9 +630,34 @@ run_session
 [ ! -e /tmp/update.log ] && [ ! -e /tmp/frontend.log ]
 echo 'ok: migration precedes confirmation; completion and maintenance skip it; recovery failure blocks startup'
 
+# An unfinished fast start leaves the latch set. The helper then runs again, but
+# not once it has given up, and not while the latch is clear.
+rm -f /tmp/migration-fail
+mkdir -p /usr/share/baseos/native /data/boot-pair-v2 /data/boot-native-v1
+echo installed > /data/boot-pair-v2/complete
+echo 0123abcd > /usr/share/baseos/native/generation
+printf '#!/bin/sh\ncat /tmp/latch\n' > /usr/sbin/native-health
+printf '#!/bin/sh\necho again > /tmp/migration.log\n' > /usr/sbin/baseos-boot-migrate
+chmod 755 /usr/sbin/native-health /usr/sbin/baseos-boot-migrate
+migration_runs() {
+	reset
+	slot_card
+	rm -f /tmp/migration.log
+	echo "$1" > /data/boot-native-v1/done-0123abcd
+	echo "0823f549 42535031 $2" > /tmp/latch
+	run_session
+	[ "$status" -eq 0 ] && [ -e /tmp/migration.log ]
+}
+migration_runs installed held
+migration_runs 'installed; running' held
+! migration_runs installed idle
+! migration_runs 'gave up after 3 failed attempts' held
+! migration_runs 'native boot failed health; the device stays on stock startup' held
+rm -r /usr/share/baseos/native /usr/sbin/native-health /usr/sbin/baseos-boot-migrate /data/boot-pair-v2 /data/boot-native-v1
+echo 'ok: the helper checks an unfinished fast start again until it gives up'
+
 # No dynamic loader means the /usr/lib image did not mount. Such a boot must
 # not confirm an update trial: the rollback counts exactly these boots.
-rm -f /usr/sbin/baseos-boot-migrate /tmp/migration-fail
 reset
 nextui_card
 mv /lib/ld-linux-aarch64.so.1 /tmp/loader

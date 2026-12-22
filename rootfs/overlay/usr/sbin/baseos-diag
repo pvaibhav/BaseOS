@@ -170,21 +170,22 @@ first_error() {
 		END { print error }'
 }
 
+# Why the last fast start failed. The helper that then finds the latch held logs after it.
 health_failure() {
 	install_log_plain | awk '
-		/^installed$|^stock latch cleared/ { failure = "" }
+		/^found / { before = /pair held/ ? failure : ""; failure = "" }
 		/reached Linux but failed its health check/ {
 			failure = $0; sub(/.*health check[^:]*: /, "", failure); gsub(/native-health: /, "", failure); sub(/ +$/, "", failure)
 		}
-		END { print failure }'
+		END { print failure == "" ? before : failure }'
 }
 
 latched_stock_reason() {
 	why=$(health_failure)
 	if [ -n "$why" ]; then
-		echo "the fast loader's start failed: it is installed, but its last start reached Linux and failed its health check ($why), so the chip's latch now selects the stock loader"
+		echo "the fast loader's start failed: it is installed, but its last start reached Linux and failed its health check ($why), so this start used the stock loader"
 	else
-		echo "the fast loader's start failed: it is installed, but its last start did not reach Linux, so the chip's latch now selects the stock loader"
+		echo "the fast loader's start failed: it is installed, but its last start did not reach Linux, so this start used the stock loader"
 	fi
 }
 

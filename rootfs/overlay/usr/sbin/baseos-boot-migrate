@@ -294,11 +294,15 @@ native_step() {
 	if [ "$primary/$toc/$firmware/$image" = this/this/this/this ]; then
 		state=$(latch)
 		if [ "$state" = held ] && [ ! -e "$NSTATE/latch" ]; then
-			# This loader's own attempt failed: its SPL latched the pair and
-			# the watchdog chose stock. Retrying would only fail again.
-			done_with 'native boot failed health; the device stays on stock startup'
-			nresult start-failed "the files are in place, but the fast loader's start failed; this version stays on the stock loader"
-			exit 0
+			# This loader's own start did not finish: its SPL latched the pair and
+			# the watchdog chose stock. It gets three more tries, then stock stays.
+			tries="$NSTATE/unfinished-$NATIVE_GENERATION"
+			if ! printf . >> "$tries" || ! [ "$(stat -c %s "$tries")" -le 3 ]; then
+				done_with 'native boot failed health; the device stays on stock startup'
+				nresult start-failed "the files are in place, but the fast loader's start failed; this version stays on the stock loader"
+				exit 0
+			fi
+			nresult start-failed "the last start with the fast loader did not finish; the next start tries it again"
 		fi
 		if [ "$state" != idle ]; then
 			usb_free || ndefer 'a computer owns USB storage'
@@ -312,7 +316,7 @@ native_step() {
 			nlog 'stock latch cleared'
 		fi
 		done_with "installed${running:+; running}"
-		nresult in-place "the files were already in place${running:+ and running}"
+		[ -n "${tries:-}" ] || nresult in-place "the files were already in place${running:+ and running}"
 		exit 0
 	fi
 	[ -z "$running" ] || ndefer 'native files differ while their own loader is running'

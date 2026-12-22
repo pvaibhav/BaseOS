@@ -527,18 +527,29 @@ class NativeMigration(unittest.TestCase):
         self.assertIn("could not hold the stock latch; nothing was written", self.log())
         self.assertEqual(self.pair(), IDLE)
 
-    def test_failed_native_boot_is_not_retried(self):
-        self.flash(primary="this", package="this", pair=f"{fnv(GENERATION)} {PENDING}")
+    def test_failed_native_boot_is_retried_three_times(self):
+        held = f"{fnv(GENERATION)} {PENDING}"
+        self.flash(primary="this", package="this", pair=held)
         boot = bytearray(self.boot.read_bytes())
         boot[FIRMWARE_OFFSET:FIRMWARE_OFFSET + FIRMWARE_SIZE] = self.firmware
         boot[IMAGE_OFFSET:IMAGE_OFFSET + IMAGE_SIZE] = self.image
         self.boot.write_bytes(bytes(boot))
+        for _ in range(3):
+            self.run_migration()
+            self.assertEqual(self.writes(), [])
+            self.assertEqual(self.pair(), IDLE)
+            self.assertEqual(self.done(), "installed")
+            self.assertEqual(self.result().split()[0], "start-failed")
+            self.assertIn("the next start tries it again", self.boot_log_lines()[-1])
+            # The next fast start does not finish either; frontend-session drops the marker.
+            (self.root / "rtc").write_text(held + "\n")
+            (self.state / f"done-{GENERATION.hex()}").unlink()
         self.run_migration()
-        self.assertEqual(self.ops(), [])
-        self.assertEqual(self.pair(), f"{fnv(GENERATION)} {PENDING}")
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.pair(), held)
         self.assertEqual(self.done(), "native boot failed health; the device stays on stock startup")
         self.assertEqual(self.result().split()[0], "start-failed")
-        self.assertIn("fast loader's start failed", self.boot_log_lines()[0])
+        self.assertIn("stays on the stock loader", self.boot_log_lines()[-1])
 
     def test_card_moved_into_a_unit_with_a_foreign_latch(self):
         self.flash(primary="this", package="this", pair=f"11111111 {PENDING}")
