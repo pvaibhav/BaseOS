@@ -72,6 +72,10 @@ class AudioModuleTests(unittest.TestCase):
         (self.panel_refresh / 'h700_panel_refresh.c').write_text('/* panel */\n')
         (self.panel_refresh / 'h700_panel_refresh_math.h').write_text('/* math */\n')
         (self.panel_refresh / 'Makefile').write_text('obj-m += h700_panel_refresh.o\n')
+        self.exfat_rename = root / 'exfat_rename'
+        self.exfat_rename.mkdir()
+        (self.exfat_rename / 'h700_exfat_rename.c').write_text('/* exfat */\n')
+        (self.exfat_rename / 'Makefile').write_text('obj-m += h700_exfat_rename.o\n')
         self.output = root / 'out'
         (self.output / 'module').mkdir(parents=True)
         self.config = b'CONFIG_ARM64=y\n'
@@ -87,6 +91,7 @@ class AudioModuleTests(unittest.TestCase):
                         patch.object(audio, 'LATE_USB', self.late_usb),
                         patch.object(audio, 'RUMBLE_PWM', self.rumble_pwm),
                         patch.object(audio, 'PANEL_REFRESH', self.panel_refresh),
+                        patch.object(audio, 'EXFAT_RENAME', self.exfat_rename),
                         patch.object(audio.kernel_abi, 'load_inputs',
                                      return_value=(self.kernel, {'vendor.ko': vendor})),
                         patch.object(audio.kernel_abi, 'exported_crcs',
@@ -196,7 +201,7 @@ class AudioModuleTests(unittest.TestCase):
         self.assertFalse(audio.current('test', self.output))
 
     def test_changed_sources_are_a_cache_miss(self):
-        for folder in (self.source, self.late_usb, self.rumble_pwm):
+        for folder in (self.source, self.late_usb, self.rumble_pwm, self.exfat_rename):
             (self.output / 'expected.json').write_text(json.dumps({'stamp': audio.stamp('test')}))
             audio.verify('test', self.output)
             (folder / 'changed.c').write_text('changed implementation')

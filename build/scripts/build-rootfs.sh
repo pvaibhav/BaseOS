@@ -113,6 +113,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   install -m 644 /work/audio-module/h700_rumble_pwm.ko "$R/usr/lib/modules/h700_rumble_pwm.ko"
   # Runtime LCD panel refresh-rate control (/sys/kernel/baseos_panel/); see baseos-init.
   install -m 644 /work/audio-module/h700_panel_refresh.ko "$R/usr/lib/modules/h700_panel_refresh.ko"
+  # Frees the space of files replaced by rename on exFAT cards; see init/mount.h.
+  install -m 644 /work/audio-module/h700_exfat_rename.ko "$R/usr/lib/modules/h700_exfat_rename.ko"
   # Present only for kernels built without the USB audio driver.
   for module in /work/usb-audio/*.ko; do
     [ ! -f "$module" ] || install -m 644 "$module" "$R/usr/lib/modules/"
