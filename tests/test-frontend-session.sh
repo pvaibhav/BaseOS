@@ -23,13 +23,16 @@ EXPANSION_LOG=/data/baseos-boot.log
 cat > /usr/local/bin/mountpoint <<'EOF'
 #!/bin/sh
 echo mountpoint >> /tmp/mountpoint.log
-[ ! -e /tmp/no-card ]
+[ ! -e /tmp/no-card ] || exit 1
+[ "$1" != -n ] || echo "$(cat /tmp/open-card 2>/dev/null || echo /dev/mmcblk0p7) $2"
 EOF
 cat > /usr/local/bin/mount <<'EOF'
 #!/bin/sh
 echo "$*" >> /tmp/mount.log
-exit 1
+case "$*" in *' /run/card') [ -e /tmp/tf2-opens ] ;; *) false ;; esac
 EOF
+printf '#!/bin/sh\necho "$*" >> /tmp/umount.log\n' > /usr/local/bin/umount
+printf '#!/bin/sh\ncat /tmp/blkid 2>/dev/null\n' > /usr/local/bin/blkid
 cat > /usr/local/bin/sleep <<'EOF'
 #!/bin/sh
 echo "$1" >> /tmp/sleep.log
@@ -138,7 +141,7 @@ reset() {
 	rm -rf /mnt/sdcard
 	mkdir -p /mnt/sdcard /data/update
 	: > /data/update/state
-	rm -f /tmp/*.log /tmp/no-card /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
+	rm -f /tmp/*.log /tmp/no-card /tmp/open-card /tmp/tf2-opens /tmp/blkid /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
 		"$EXPANSION_LOG" /tmp/generic-exit \
 		/run/boot-frontend-exec /run/usb-storage-device \
 		/run/usb-storage-ready /run/usb-storage-failed
@@ -347,7 +350,7 @@ run_session
 grep -qx 'installer stdout' "$BOOT_LOG"
 grep -qx 'installer stderr' "$BOOT_LOG"
 grep -q ' installer exited 7$' "$BOOT_LOG"
-[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED' ]
+[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED: SEE BASEOS-BOOT.LOG' ]
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 no_legacy_logs
 echo 'ok: a failing installer keeps stderr and exit status in the shared log'
@@ -449,7 +452,7 @@ run_session
 [ "$status" -eq 1 ]
 [ ! -e /tmp/frontend.log ] && [ ! -e /tmp/generic.log ]
 [ ! -e /run/boot-frontend-exec ]
-grep -qx -- '--important -1 INSERT SD CARD' /tmp/splash.log
+grep -qx -- '--important -1 CANNOT READ TF1 CARD: CHECK IT ON A PC' /tmp/splash.log
 echo 'ok: generic frontends do not run without a mounted card'
 
 reset
@@ -467,7 +470,7 @@ reset
 : > /mnt/sdcard/broken.pakz
 run_session
 [ "$status" -eq 1 ]
-[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED' ]
+[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED: SEE BASEOS-BOOT.LOG' ]
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 echo 'ok: an incomplete NextUI installation retains its failure prompt'
 
@@ -478,23 +481,65 @@ echo 'pending expansion diagnostics' > "$EXPANSION_LOG"
 before_card=$(card_snapshot)
 run_session
 [ "$status" -eq 1 ]
-grep -qx -- '--important -1 INSERT SD CARD' /tmp/splash.log
+grep -qx -- '--important -1 CANNOT READ TF1 CARD: CHECK IT ON A PC' /tmp/splash.log
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 [ "$(grep -c '^1$' /tmp/sleep.log)" -eq 15 ]
 [ "$(card_snapshot)" = "$before_card" ]
 [ ! -e "$BOOT_LOG" ]
 [ "$(cat "$EXPANSION_LOG")" = 'pending expansion diagnostics' ]
 grep -q ' no card mounted after 15s$' "$RAM_LOG"
-grep -q ' no card mounted — waiting for insertion$' "$RAM_LOG"
+grep -q ' no frontend to start: CANNOT READ TF1 CARD: CHECK IT ON A PC$' "$RAM_LOG"
 no_legacy_logs
 echo 'ok: a missing card uses RAM logging and leaves card files and expansion diagnostics untouched'
 
-# "mount -t auto" also tries the vendor exFAT driver, which takes FAT cards and
-# loses files on them. Only cards that are readable and not FAT may get that far.
+# With no frontend to start, the screen names the card to look at and what to do.
+# One in TF2 goes first; TF1 is always in, because BaseOS runs from it.
+expect() { # MESSAGE
+	run_session
+	[ "$(cat /tmp/splash.log)" = "--important -1 $1" ] \
+		|| { echo "FAIL: $state: $(cat /tmp/splash.log), not $1" >&2; exit 1; }
+}
+state='empty card in TF1'
+reset
+expect 'ADD FRONTEND TO SD CARD'
+state='TF1 refused, whatever is on it'
+reset
+: > /tmp/no-card
+echo '/dev/mmcblk0p7: TYPE="ntfs"' > /tmp/blkid
+expect 'CANNOT READ TF1 CARD: CHECK IT ON A PC'
+mknod /dev/mmcblk1 b 179 8
+state='empty card in TF2'
+reset
+echo /dev/mmcblk1p1 > /tmp/open-card
+expect 'ADD FRONTEND TO TF2 CARD'
+for format in ntfs ext4 unknown vfat exfat; do
+	case "$format" in
+		vfat|exfat) advice='CHECK IT ON A PC' ;;
+		*) advice='USE FAT32' ;;
+	esac
+	for tf1 in opened refused; do
+		state="$format card in TF2 refused, TF1 $tf1"
+		reset
+		[ "$tf1" = opened ] || : > /tmp/no-card
+		[ "$format" = unknown ] || echo "/dev/mmcblk1p1: LABEL=\"vfat\" TYPE=\"$format\"" > /tmp/blkid
+		expect "CANNOT READ TF2 CARD: $advice"
+	done
+done
+state='card put into TF2 after the start'
+reset
+: > /tmp/tf2-opens
+expect 'RESTART TO USE TF2 CARD'
+grep -q '^-t vfat -o ro,.* /dev/mmcblk1p1 /run/card$' /tmp/mount.log
+[ "$(cat /tmp/umount.log)" = /run/card ]
+rm /dev/mmcblk1
+echo 'ok: the message names the card to look at and what to do'
+
+# The vendor exFAT driver takes FAT cards too and loses files on them. Only cards
+# that are readable and not FAT may get that far.
 mknod /dev/mmcblk0p7 b 179 7
 printf '#!/bin/sh\nexec /usr/bin/cmp "$1" "$2" "$3" /tmp/first-sector "$5" "$6"\n' > /usr/local/bin/cmp
 chmod 755 /usr/local/bin/cmp
-for card in fat unreadable empty exfat ext4; do
+for card in fat unreadable empty exfat; do
 	reset
 	: > /tmp/no-card
 	rm -f /tmp/first-sector
@@ -502,17 +547,16 @@ for card in fat unreadable empty exfat ext4; do
 		fat) { printf '\353X\220mkdosfs\0\0\002\040'; head -c 498 /dev/zero; } > /tmp/first-sector ;;
 		empty) : > /tmp/first-sector ;;
 		exfat) { printf '\353v\220EXFAT   '; head -c 501 /dev/zero; } > /tmp/first-sector ;;
-		ext4) head -c 512 /dev/zero > /tmp/first-sector ;;
 	esac
 	run_session
 	grep -q '^-t vfat ' /tmp/mount.log
 	case "$card" in
-		exfat|ext4) grep -q '^-t auto ' /tmp/mount.log ;;
-		*) ! grep -q '^-t auto ' /tmp/mount.log ;;
+		exfat) grep -q '^-t exfat ' /tmp/mount.log ;;
+		*) ! grep -qE '^-t (auto|exfat) ' /tmp/mount.log ;;
 	esac || { echo "FAIL: $card card: $(sort -u /tmp/mount.log)" >&2; exit 1; }
 done
 rm -f /dev/mmcblk0p7 /usr/local/bin/cmp /tmp/first-sector
-echo 'ok: a FAT or unreadable card never gets the automatic choice of driver'
+echo 'ok: a FAT or unreadable card never reaches the exFAT driver'
 
 for state in ready failed; do
 	reset
