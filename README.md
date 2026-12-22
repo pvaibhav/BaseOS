@@ -3,7 +3,7 @@
 BaseOS is a small, fast operating system for Anbernic RG XX handhelds. It
 handles the hardware and starts your choice of frontend:
 [NextUI](https://nextui.loveretro.games), [Slot](https://slot-cfw.fyi),
-[spruceOS](https://spruceui.github.io), or your own. It has no menu of its own.
+[spruceOS](https://spruceui.github.io), [and more](#frontends), or your own. It has no menu of its own.
 
 **[Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)** · **[Download latest release](https://github.com/pvaibhav/BaseOS/releases/latest)**
 
@@ -59,6 +59,14 @@ for setup:
   [my Slot fork](https://github.com/pvaibhav/slot).
 - **[spruceOS](https://spruceui.github.io):** full-featured frontend with
   optional two-card setup through its installer.
+- **[plorpOS](https://github.com/thwonp/plorpOS):** fast frontend with a full
+  music player and a wide range of systems. For the RG SP, RG34XX SP, RG35XX H,
+  RG35XX SP and RG28XX.
+- **[omega-zero](https://oauramos.github.io/omega-zero/):** a shelf of carts and
+  discs for Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation.
+  Made for the RG35XX SP; other models are less tested.
+- **[Start-UI](https://github.com/plutoncas-spec/Start-UI):** minimalist
+  frontend for classic systems up to PlayStation. RG34XX only for now.
 - **Your own frontend:** place a glibc AArch64 binary at `System/frontend` or a
   shell script at `System/launch_frontend.sh` on your card.
 
