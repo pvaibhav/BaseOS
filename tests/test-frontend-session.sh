@@ -31,7 +31,11 @@ cat > /usr/local/bin/mount <<'EOF'
 echo "$*" >> /tmp/mount.log
 case "$*" in *' /run/card') [ -e /tmp/tf2-opens ] ;; *) false ;; esac
 EOF
-printf '#!/bin/sh\necho "$*" >> /tmp/umount.log\n' > /usr/local/bin/umount
+cat > /usr/local/bin/umount <<'EOF'
+#!/bin/sh
+echo "$*" >> /tmp/umount.log
+[ "$1" != /mnt/sdcard ] || [ ! -e /tmp/card-busy ]
+EOF
 printf '#!/bin/sh\ncat /tmp/blkid 2>/dev/null\n' > /usr/local/bin/blkid
 cat > /usr/local/bin/sleep <<'EOF'
 #!/bin/sh
@@ -141,7 +145,7 @@ reset() {
 	rm -rf /mnt/sdcard
 	mkdir -p /mnt/sdcard /data/update
 	: > /data/update/state
-	rm -f /tmp/*.log /tmp/no-card /tmp/open-card /tmp/tf2-opens /tmp/blkid /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
+	rm -f /tmp/*.log /tmp/no-card /tmp/open-card /tmp/tf2-opens /tmp/card-busy /tmp/blkid /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
 		"$EXPANSION_LOG" /tmp/generic-exit \
 		/run/boot-frontend-exec /run/usb-storage-device \
 		/run/usb-storage-ready /run/usb-storage-failed
@@ -452,7 +456,7 @@ run_session
 [ "$status" -eq 1 ]
 [ ! -e /tmp/frontend.log ] && [ ! -e /tmp/generic.log ]
 [ ! -e /run/boot-frontend-exec ]
-grep -qx -- '--important -1 CANNOT READ TF1 CARD: CHECK IT ON A PC' /tmp/splash.log
+grep -qx -- '--important -1 SD CARD CORRUPTED, PLEASE CHECK' /tmp/splash.log
 echo 'ok: generic frontends do not run without a mounted card'
 
 reset
@@ -481,58 +485,71 @@ echo 'pending expansion diagnostics' > "$EXPANSION_LOG"
 before_card=$(card_snapshot)
 run_session
 [ "$status" -eq 1 ]
-grep -qx -- '--important -1 CANNOT READ TF1 CARD: CHECK IT ON A PC' /tmp/splash.log
+grep -qx -- '--important -1 SD CARD CORRUPTED, PLEASE CHECK' /tmp/splash.log
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 [ "$(grep -c '^1$' /tmp/sleep.log)" -eq 15 ]
 [ "$(card_snapshot)" = "$before_card" ]
 [ ! -e "$BOOT_LOG" ]
 [ "$(cat "$EXPANSION_LOG")" = 'pending expansion diagnostics' ]
 grep -q ' no card mounted after 15s$' "$RAM_LOG"
-grep -q ' no frontend to start: CANNOT READ TF1 CARD: CHECK IT ON A PC$' "$RAM_LOG"
+grep -q ' no frontend to start: SD CARD CORRUPTED, PLEASE CHECK$' "$RAM_LOG"
 no_legacy_logs
 echo 'ok: a missing card uses RAM logging and leaves card files and expansion diagnostics untouched'
 
-# With no frontend to start, the screen names the card to look at and what to do.
-# One in TF2 goes first; TF1 is always in, because BaseOS runs from it.
+# With no frontend to start, the screen says what is wrong with the card. One in
+# TF2 goes first.
 expect() { # MESSAGE
 	run_session
-	[ "$(cat /tmp/splash.log)" = "--important -1 $1" ] \
+	[ "$(cat /tmp/splash.log 2>/dev/null)" = "${1:+--important -1 $1}" ] \
 		|| { echo "FAIL: $state: $(cat /tmp/splash.log), not $1" >&2; exit 1; }
 }
-state='empty card in TF1'
-reset
-expect 'ADD FRONTEND TO SD CARD'
-state='TF1 refused, whatever is on it'
-reset
-: > /tmp/no-card
-echo '/dev/mmcblk0p7: TYPE="ntfs"' > /tmp/blkid
-expect 'CANNOT READ TF1 CARD: CHECK IT ON A PC'
-mknod /dev/mmcblk1 b 179 8
-state='empty card in TF2'
-reset
-echo /dev/mmcblk1p1 > /tmp/open-card
-expect 'ADD FRONTEND TO TF2 CARD'
-for format in ntfs ext4 unknown vfat exfat; do
-	case "$format" in
-		ntfs|ext4) advice='USE FAT32' ;;
-		*) advice='CHECK IT ON A PC' ;;
-	esac
-	for tf1 in opened refused; do
-		state="$format card in TF2 refused, TF1 $tf1"
-		reset
-		[ "$tf1" = opened ] || : > /tmp/no-card
-		[ "$format" = unknown ] || echo "/dev/mmcblk1p1: LABEL=\"vfat\" TYPE=\"$format\"" > /tmp/blkid
-		expect "CANNOT READ TF2 CARD: $advice"
+for slot in 1 2; do
+	[ "$slot" = 1 ] || mknod /dev/mmcblk1 b 179 8
+	state="empty card in TF$slot"
+	reset
+	[ "$slot" = 1 ] || echo /dev/mmcblk1p1 > /tmp/open-card
+	expect 'ADD FRONTEND TO SD CARD'
+	for format in ntfs ext4 unknown vfat exfat; do
+		case "$format" in
+			ntfs|ext4) message='WRONG CARD FORMAT' ;;
+			*) message='SD CARD CORRUPTED, PLEASE CHECK' ;;
+		esac
+		for mounted in none tf1; do
+			[ "$slot $mounted" != '1 tf1' ] || continue
+			state="$format card in TF$slot refused, mounted: $mounted"
+			reset
+			[ "$mounted" = tf1 ] || : > /tmp/no-card
+			[ "$format" = unknown ] || echo "/dev/x: LABEL=\"vfat\" TYPE=\"$format\"" > /tmp/blkid
+			expect "$message"
+			[ ! -e /tmp/umount.log ]
+		done
 	done
 done
+echo 'ok: the message says what is wrong with the card'
+
+# A card put into TF2 while the message is up is used without a restart: the old
+# card is let go, and the next session mounts the new one.
 state='card put into TF2 after the start'
 reset
 : > /tmp/tf2-opens
-expect 'RESTART TO USE TF2 CARD'
-grep -q '^-t vfat -o ro,.* /dev/mmcblk1p1 /run/card$' /tmp/mount.log
-[ "$(cat /tmp/umount.log)" = /run/card ]
+expect ''
+[ "$status" -eq 0 ]
+[ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ]
+[ ! -s /tmp/sleep.log ]
+state='card put into TF2, the old card is busy'
+reset
+: > /tmp/tf2-opens
+: > /tmp/card-busy
+expect 'PRESS RESET TO CONTINUE'
+[ "$status" -eq 1 ]
+state='card taken out of TF2'
 rm /dev/mmcblk1
-echo 'ok: the message names the card to look at and what to do'
+reset
+echo /dev/mmcblk1p1 > /tmp/open-card
+: > /tmp/tf2-opens
+expect ''
+[ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ]
+echo 'ok: a changed card is used without a restart'
 
 # The vendor exFAT driver takes FAT cards too and loses files on them. Only cards
 # that are readable and not FAT may get that far.
