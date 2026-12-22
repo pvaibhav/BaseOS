@@ -1,0 +1,11 @@
+#!/bin/sh
+# The SPL builder is part of the on-device generation hash. Override its
+# fixed job count here, without changing that hash or recursive jobservers.
+case " $* " in
+	*" spl/u-boot-spl.bin "*)
+		case "${BASEOS_SPL_JOBS:-}" in
+			""|0*|*[!0-9]*) echo "invalid BASEOS_SPL_JOBS" >&2; exit 2 ;;
+		esac
+		set -- "$@" "-j$BASEOS_SPL_JOBS" ;;
+esac
+exec /usr/bin/make "$@"

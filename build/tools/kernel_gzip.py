@@ -114,7 +114,7 @@ def join(header: bytes, parts: list[bytes], cmdline: bytes = b"") -> bytes:
     return image
 
 
-def derive(target: str, prefix: Path, catalog: Path = CATALOG) -> dict:
+def verified_inputs(target: str, prefix: Path, catalog: Path = CATALOG) -> tuple[dict, bytes, bytes, bytes]:
     profiles = json.loads(catalog.read_text())
     require(profiles["schema"] == 1, "unsupported gzip profile catalog")
     require(target in profiles["profiles"], f"no audited gzip profile for {target}")
@@ -132,6 +132,11 @@ def derive(target: str, prefix: Path, catalog: Path = CATALOG) -> dict:
     require(sha(original_package) == profile["package_sha256"], "unknown original TOC1 package")
     require(sha(original_boot) == profile["boot_partition_sha256"], "unknown original boot partition")
     require(sha(original_boot0) == profile["boot0_sha256"], "unknown original boot0")
+    return profile, original_boot0, original_package, original_boot
+
+
+def derive(target: str, prefix: Path, catalog: Path = CATALOG) -> dict:
+    profile, original_boot0, original_package, original_boot = verified_inputs(target, prefix, catalog)
     package = bytearray(original_package)
     require(package[:16] == b"sunxi-package\0\0\0" and word(package, 16) == 0x89119800,
             "not the expected Allwinner TOC1")
@@ -275,11 +280,14 @@ def apply(target: str, prefix: Path, image: Path) -> None:
         for offset, _, new in regions:
             handle.seek(offset)
             handle.write(new)
-    verify(target, prefix, image)
+    verify_regions(image, change)
 
 
 def verify(target: str, prefix: Path, image: Path) -> None:
-    change = derive(target, prefix)
+    verify_regions(image, derive(target, prefix))
+
+
+def verify_regions(image: Path, change: dict) -> None:
     p = change["profile"]
     with image.open("rb") as handle:
         for offset, expected in ((BOOT0_OFFSET, change["boot0"]), (p["package_offset"], change["package"]),

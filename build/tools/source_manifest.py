@@ -10,7 +10,7 @@ import struct
 from pathlib import Path
 
 from prepare_stock import BASEOS_NAMES, EXPECTED_NAMES, parse_gpt, sha256_file, sha256_range
-from kernel_gzip import BOOT0_OFFSET, derive as derive_gzip, sha as blob_sha
+from kernel_gzip import BOOT0_OFFSET, derive as derive_gzip, sha as blob_sha, verified_inputs
 
 
 def load(path: Path, expected_target: str) -> dict:
@@ -73,7 +73,8 @@ def native_files(directory: Path, package_offset: int) -> dict:
 def write_native(data: dict, prefix: Path, image: Path, directory: Path) -> None:
     """Write the capsule, recovery package, firmware and kernel image into a composed card image."""
     boot = partition(data["layout"], 4)
-    native = native_files(directory, derive_gzip(data["target"], prefix)["profile"]["package_offset"])
+    profile = verified_inputs(data["target"], prefix)[0]
+    native = native_files(directory, profile["package_offset"])
     with image.open("r+b") as handle:
         for offset, blob in native["raw"]:
             handle.seek(offset)

@@ -26,7 +26,7 @@ TOOLS="$HERE/work/tools"
 for tool in $BASEOS_TOOLS_LIST; do
   [ -x "$TOOLS/$tool" ] || { echo "missing $TOOLS/$tool (run make tools)"; exit 1; }
 done
-BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
+BASEOS_VERSION="${BASEOS_VERSION:-$(tr -d ' \n' < "$HERE/VERSION")}"
 [ -n "$BASEOS_VERSION" ] || { echo "VERSION is empty"; exit 1; }
 BASEOS_BUILD="$(baseos_build_id)"
 [ -f "$TOOLS/ca-certificates.crt" ] \
@@ -47,9 +47,11 @@ baseos_python "$HERE/build/tools/kernel_gzip.py" prepare "$TARGET" "$WORK/boot-p
 
 # Every released rootfs must contain the module built for this exact vendor kernel.
 "$HERE/build/scripts/build-h700-modules.sh" "$TARGET"
-# Kernels without the vendor USB audio driver get verified modules for it.
-"$HERE/build/scripts/build-usb-audio-modules.sh" "$TARGET"
-"$HERE/build/scripts/build-vulkan.sh"
+# The full pipeline prepares shared dependencies before starting model workers.
+if [ "${BASEOS_PIPELINE:-0}" != 1 ]; then
+  "$HERE/build/scripts/build-usb-audio-modules.sh" "$TARGET"
+  "$HERE/build/scripts/build-vulkan.sh"
+fi
 [ -f "$HERE/work/vulkan/root/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so" ] \
   || { echo "missing Vulkan driver in $HERE/work/vulkan" >&2; exit 1; }
 
@@ -416,27 +418,28 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
     [ -f "$R/usr/lib/arm-linux-gnueabihf/libc.so.6" ] \
       || { echo "FATAL: ARMHF libc missing for rtk_hciattach"; exit 1; }
   fi
+  check_closure() {
+    if ! listing="$(chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list "$1" 2>&1)"; then
+      echo "UNRESOLVABLE: $1"
+    else
+      case "$listing" in
+        *"=>"*) ;;
+        *) echo "UNRESOLVABLE: $1" ;;
+      esac
+    fi
+    case "$listing" in
+      *"not found"*) printf "MISSING for %s: %s\n" "$1" "$listing" ;;
+    esac
+  }
   find "$R/usr/bin" "$R/usr/sbin" "$R/usr/libexec" -type f | while read -r f; do
     head -c4 "$f" | grep -q "^.ELF" || continue
     case "$f" in
       */busybox|*/bash|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-init|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;
     esac
-    if ! chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
-        "${f#"$R"}" 2>/dev/null | grep -q "=>"; then
-      echo "UNRESOLVABLE: ${f#"$R"}"
-    fi
-    chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
-        "${f#"$R"}" 2>/dev/null | grep "not found" \
-        | sed "s|^|MISSING for ${f#"$R"}: |" || true
-  done > /tmp/closure-report.txt 2>&1 || true
+    check_closure "${f#"$R"}"
+  done > /tmp/closure-report.txt 2>&1
   for so in libvulkan.so.1 libvulkan_panfrost.so; do
-    if ! chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
-        "/usr/lib/aarch64-linux-gnu/$so" 2>/dev/null | grep -q "=>"; then
-      echo "UNRESOLVABLE: /usr/lib/aarch64-linux-gnu/$so"
-    fi
-    chroot "$R" /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --list \
-        "/usr/lib/aarch64-linux-gnu/$so" 2>/dev/null | grep "not found" \
-        | sed "s|^|MISSING for $so: |" || true
+    check_closure "/usr/lib/aarch64-linux-gnu/$so"
   done >> /tmp/closure-report.txt 2>&1
   cp /tmp/closure-report.txt /work/closure-report.txt
   if grep -Eq "MISSING|UNRESOLVABLE" /work/closure-report.txt; then

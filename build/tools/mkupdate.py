@@ -150,12 +150,6 @@ def package_image(image, target, version, build):
     # own version, and apply it again.
     digest = hashlib.sha256()
     compressed = io.BytesIO()
-    stamps = {
-        f"BASEOS_VERSION={version}".encode(): False,
-        f"BASEOS_BUILD={build}".encode(): False,
-    }
-    window = max(len(stamp) for stamp in stamps)
-    tail = b""
     with tempfile.NamedTemporaryFile(prefix="baseos-update-rootfs-") as slot:
         with image.open("rb") as handle, gzip.GzipFile(
             fileobj=compressed, mode="wb", compresslevel=6, mtime=0
@@ -170,17 +164,15 @@ def package_image(image, target, version, build):
                 digest.update(chunk)
                 gz.write(chunk)
                 slot.write(chunk)
-                haystack = tail + chunk
-                for stamp, seen in stamps.items():
-                    if not seen and stamp in haystack:
-                        stamps[stamp] = True
-                tail = chunk[-window:]
         slot.flush()
-        policy = native_policy(Path(slot.name), target)
-
-    for stamp, seen in stamps.items():
-        if not seen:
-            die(f"the image does not contain {stamp.decode()} — rebuild the rootfs first")
+        slot_path = Path(slot.name)
+        policy = native_policy(slot_path, target)
+        release = RootPolicy(slot_path).read("/etc/baseos-release")
+        fields = (release or b"").decode().splitlines()
+        for key, value in (("VERSION", version), ("BUILD", build), ("TARGET", target)):
+            name = f"BASEOS_{key}="
+            if [line for line in fields if line.startswith(name)] != [name + value]:
+                die(f"wrong {name}{value} in /etc/baseos-release — rebuild the rootfs")
 
     manifest = "".join(
         f"{key}={value}\n"

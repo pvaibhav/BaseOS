@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Prepare and verify the out-of-tree H700 modules against pinned vendor kernels.
 
-Four modules are built in one kernel-build run: the speaker-amplifier fix,
-the late USB host controller and sdc1 SDIO starters, and the rumble PWM wrapper.
+Five modules use one kernel build: the speaker-amplifier fix, the late USB
+host controller and sdc1 SDIO starters, rumble PWM and panel refresh.
 
 An import CRC check alone cannot validate private ASoC layouts. profiles.json
 is a reviewed allowlist of exact Images; refreshing firmware requires auditing
@@ -47,8 +47,7 @@ def inputs(target):
     return kernel, modules, config, profile
 
 
-def stamp(target):
-    kernel, _, config, _ = inputs(target)
+def stamp(kernel, config):
     h = hashlib.sha256(kernel + config)
     for path in (sorted(SOURCE.rglob('*')) + sorted(LATE_USB.rglob('*'))
                  + sorted(RUMBLE_PWM.rglob('*')) + sorted(PANEL_REFRESH.rglob('*'))
@@ -110,11 +109,11 @@ def prepare(target, output):
     header += ('static inline unsigned long h700_kernel_address(unsigned long offset)\n'
                '{ return (unsigned long)&kallsyms_lookup_name + offset; }\n')
     (module_dir / 'h700_kernel_profile.h').write_text(header)
-    (output / 'expected.json').write_text(json.dumps({'stamp': stamp(target)}))
+    (output / 'expected.json').write_text(json.dumps({'stamp': stamp(kernel, config)}))
 
 
-def validate_module(blob, kernel, modules):
-    vermagic, module_size, exports = vendor_contract(kernel, modules)
+def validate_module(blob, contract):
+    vermagic, module_size, exports = contract
     sections = kernel_abi.elf_sections(blob)
     info = kernel_abi.modinfo(sections['.modinfo'])
     if info.get('vermagic') != vermagic:
@@ -139,12 +138,13 @@ def validate_module(blob, kernel, modules):
 def verify(target, output):
     # Recheck source/kernel freshness, including after a long-running build.
     expected = json.loads((output / 'expected.json').read_text())
-    current_stamp = stamp(target)
+    kernel, modules, config, _ = inputs(target)
+    current_stamp = stamp(kernel, config)
     if expected['stamp'] != current_stamp:
         raise ValueError('module inputs changed during compilation')
-    kernel, modules, _, _ = inputs(target)
+    contract = vendor_contract(kernel, modules)
     blobs = {name: (output / f'module/{name}.ko').read_bytes() for name in MODULES}
-    imported = {name: validate_module(blob, kernel, modules) for name, blob in blobs.items()}
+    imported = {name: validate_module(blob, contract) for name, blob in blobs.items()}
     # Publish bytes first, then their integrity record. Interrupted publication
     # is a cache miss; a later build never trusts an unsealed output.
     for name, blob in blobs.items():
@@ -159,18 +159,19 @@ def verify(target, output):
 
 
 def current(target, output):
-    kernel, modules, _, _ = inputs(target)
+    kernel, modules, config, _ = inputs(target)
     try:
         record = json.loads((output / '.artifact.json').read_text())
-        if record['target'] != target or record['stamp'] != stamp(target):
+        if record['target'] != target or record['stamp'] != stamp(kernel, config):
             return False
+        contract = vendor_contract(kernel, modules)
         for name in MODULES:
             blob = (output / f'{name}.ko').read_bytes()
             if record['modules'][name] != digest(blob):
                 return False
             # An intact digest is not an ABI proof: check against the actual
             # current kernel, including if cached metadata was modified.
-            validate_module(blob, kernel, modules)
+            validate_module(blob, contract)
         if record['sha256'] != record['modules'][MODULES[0]]:
             return False
     except (OSError, ValueError, KeyError, TypeError, struct.error):
@@ -188,7 +189,8 @@ def main():
     if args.command == 'current':
         return 0 if current(args.target, output) else 1
     if args.command == 'stamp':
-        print(stamp(args.target))
+        kernel, _, config, _ = inputs(args.target)
+        print(stamp(kernel, config))
     else:
         globals()[args.command](args.target, output)
 

@@ -1,33 +1,35 @@
 #!/bin/sh
-# Print the stamp identifying the in-repo sources that work/tools binaries are
-# compiled from.
-#
-# build-tools.sh writes this to work/tools/.stamp; build-stockmod.sh and
-# build-rootfs.sh compare against it. Existence checks alone cannot see a
-# source edit, so a stale binary used to ship silently alongside freshly built
-# overlay scripts — which is exactly how a pre-pill fbsplash reached a device
-# whose boot scripts already spoke the new contract.
-#
-# Every compiled source in the tree is covered by glob rather than by name, so
-# adding a tool needs no change here and cannot be forgotten. Only sources built
-# into work/tools belong in these directories; busybox, curl, dropbear and
-# sftp-server are pinned upstream releases whose versions live in build-tools.sh,
-# and changing one already changes that file.
+# Two independent inputs, one stamp for the rootfs freshness check.
 set -eu
-
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
-# shellcheck source=build/tools/common.sh
+. "$HERE/build/tools/docker-platform.sh"
 . "$HERE/build/tools/common.sh"
-
-# Relative paths and a fixed sort order keep the stamp identical across
-# machines and independent of glob expansion order.
 cd "$HERE"
 export LC_ALL=C
 
-{
-	printf '%s\n' build/scripts/build-tools.sh build/docker/Dockerfile
-	find rootfs/src -type f \( -name '*.c' -o -name '*.h' \) | sort
-} | while read -r source; do
-	[ -f "$source" ] || continue
-	printf '%s %s\n' "$source" "$(baseos_sha256_file "$source")"
-done | sort
+go_id="$(docker image inspect --format '{{.Id}}' "$BASEOS_GO_IMAGE")"
+tools="$(baseos_image tools "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+splash="$(baseos_image splash "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+tools_id="$(docker image inspect --format '{{.Id}}' "$tools")"
+splash_id="$(docker image inspect --format '{{.Id}}' "$splash")"
+
+hash_inputs() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$@"
+	else
+		shasum -a 256 "$@"
+	fi
+}
+
+upstream="$(hash_inputs build/scripts/build-upstream-tools.sh)"
+# Include every C source and header, even when a new source is added.
+local_sources="$(find rootfs/src -type f \( -name '*.c' -o -name '*.h' \) | sort)"
+set --
+while IFS= read -r path; do
+	set -- "$@" "$path"
+done <<PATHS
+$local_sources
+PATHS
+local_hashes="$(hash_inputs "$@" build/scripts/build-local-tools.sh)"
+printf 'upstream %s %s %s %s\n' "$BASEOS_DOCKER_PLATFORM_HOST" "$tools_id" "$go_id" "$(printf '%s' "$upstream" | baseos_sha256_stdin)"
+printf 'local %s %s %s %s\n' "$BASEOS_DOCKER_PLATFORM_AARCH64" "$tools_id" "$splash_id" "$(printf '%s' "$local_hashes" | baseos_sha256_stdin)"

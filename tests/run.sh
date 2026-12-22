@@ -20,6 +20,7 @@ run_one() {
 	label="$1"
 	shift
 	printf '==> %s\n' "$label"
+	start="$(date +%s)"
 	if "$@"; then
 		PASS=$((PASS + 1))
 	else
@@ -27,6 +28,7 @@ run_one() {
 		FAILED_LIST="$FAILED_LIST $label"
 		echo "FAILED: $label" >&2
 	fi
+	echo "elapsed=$(( $(date +%s) - start ))s $label"
 }
 
 run_suite() {
@@ -89,6 +91,8 @@ while [ "$#" -gt 0 ]; do
 				tests/test-boot-frame-metrics.py \
 				tests/test-boot-lab-shell.py \
 				tests/test-licenses.py \
+				tests/test-image-extent.py \
+				tests/test-release.py \
 				tests/test-prepared-cache.py \
 				tests/test-rumble-pwm.py \
 				tests/test-strip-gpu-module.py \
@@ -99,6 +103,8 @@ while [ "$#" -gt 0 ]; do
 				tests/test-boot-menu-held.sh \
 				tests/test-boot-splash-policy.sh \
 				tests/test-build-id.sh \
+				tests/test-qemu-result.sh \
+				tests/test-tool-cache.sh \
 				tests/test-dram-train.sh \
 				tests/test-h700-speaker-amp-load.sh \
 				tests/test-panel-refresh.sh \

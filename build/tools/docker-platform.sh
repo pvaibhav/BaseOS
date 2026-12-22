@@ -25,6 +25,10 @@ baseos_python() {
 }
 
 baseos_build_id() {
+  if [ -n "${BASEOS_BUILD_ID:-}" ]; then
+    printf '%s\n' "$BASEOS_BUILD_ID"
+    return
+  fi
   # macOS ships a git stub that prompts to install Command Line Tools.
   if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ] &&
       ! xcode-select -p >/dev/null 2>&1; then
@@ -50,6 +54,7 @@ baseos_image() (
   . "$HERE/build/tools/common.sh"
   set --
   case "$stage" in
+    qemu) context="$HERE/build/docker/qemu" ;;
     h700-boot) context="$HERE/bootloader" ;;
     tests) context="$HERE/tests" ;;
     *) context="$HERE/build/docker"; set -- --target "$stage" ;;

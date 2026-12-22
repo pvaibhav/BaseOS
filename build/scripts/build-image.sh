@@ -50,7 +50,9 @@ eval "$SOURCE_SHELL"
 # cannot mount it before composing an image that would boot without libraries.
 baseos_python "$HERE/build/tools/lib_image.py" check "$TARGET"
 
-"$HERE/build/tools/make-bootlogo.sh" "$TARGET"
+if [ "${BASEOS_PIPELINE:-0}" != 1 ]; then
+  "$HERE/build/tools/make-bootlogo.sh" "$TARGET"
+fi
 
 # Sector math for the BaseOS 1.0 seven-partition A/B layout (docs/07).
 # Slot A keeps the source firmware's rootfs start because the vendor U-Boot
@@ -183,19 +185,17 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
 
   # Structural and content verification.
   sgdisk -v "$OUT" | tail -4
-  dd if="$OUT" of=/tmp/p5.img bs=512 skip="$SLOT_START" count="$SLOT_SECTORS" status=none
+  extent=/repo/build/tools/image_extent.py
+  python3 "$extent" copy "$OUT" "$SLOT_START" "$SLOT_SECTORS" > /tmp/p5.img
   e2fsck -fn /tmp/p5.img >/dev/null
   echo "p5 rootfs (slot A) ext4 OK"
-  dd if="$OUT" of=/tmp/p6.img bs=512 skip="$UDISK_START" count="$UDISK_SECTORS" status=none
+  python3 "$extent" copy "$OUT" "$UDISK_START" "$UDISK_SECTORS" > /tmp/p6.img
   e2fsck -fn /tmp/p6.img >/dev/null
   echo "p6 UDISK ext4 OK"
 
   # Slot B must be untouched zeros: a stray filesystem there would be applied
   # verbatim by the first gptslot flip.
-  if [ "$(dd if="$OUT" bs=512 skip="$SLOT_B_START" count="$SLOT_SECTORS" status=none \
-      | tr -d "\0" | wc -c)" -ne 0 ]; then
-    echo "FATAL: rootfs slot B is not empty"; exit 1
-  fi
+  python3 "$extent" zero "$OUT" "$SLOT_B_START" "$SLOT_SECTORS"
   echo "slot B reserved and empty OK"
 
   debugfs -R "stat /init" /tmp/p5.img 2>/dev/null | grep -q "Type: regular" && echo "p5 /init OK"
@@ -237,7 +237,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
     for area in "capsule.bin $((NATIVE_CAPSULE_SECTOR * 512))" "recovery-toc.bin $((NATIVE_TOC_SECTOR * 512))" \
         "firmware.bin $((P4 * 512 + NATIVE_FIRMWARE_OFFSET))" "image.bin $((P4 * 512 + NATIVE_IMAGE_OFFSET))"; do
       set -- $area
-      dd if="$OUT" of=/tmp/area.bin bs=512 skip=$(($2 / 512)) count=$(($(stat -c %s "/native-release/$1") / 512)) status=none
+      python3 "$extent" copy "$OUT" "$(($2 / 512))" "$(($(stat -c %s "/native-release/$1") / 512))" > /tmp/area.bin
       cmp "/native-release/$1" /tmp/area.bin || { echo "FATAL: image $1 at byte $2 differs"; exit 1; }
       echo "image $1 at byte $2 OK"
     done

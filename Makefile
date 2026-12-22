@@ -10,7 +10,7 @@ IMAGE ?=
 FIRMWARE_DIR ?=
 STAMP ?=
 
-.PHONY: help fetch build tools rootfs native image update modules usb-audio vulkan \
+.PHONY: help fetch build release upload-draft tools rootfs native image update modules usb-audio vulkan \
         stockmod prepare verify cache-pack flash validate \
         test test-host test-docker test-prepared test-emulation test-image test-all
 
@@ -20,6 +20,7 @@ help: ## Show available targets
 	@printf "\nCommon variables:\n"
 	@printf "  TARGET=rg40xxv          Single device target (default: rg40xxv)\n"
 	@printf "  TARGETS=\"rg40xxv rgsp\"  One or more targets (default: all)\n"
+	@printf "  JOBS=2                  Concurrent model builds (default: 2)\n"
 	@printf "  DISK=diskN              macOS SD card disk for flash\n"
 	@printf "  DEVICE=ip|adb:serial    Device address for validate\n"
 	@printf "  IMAGE=/path/to.img      Stock/StockMod image for prepare\n"
@@ -30,6 +31,12 @@ fetch: ## Download and verify prepared vendor inputs (TARGETS=...)
 
 build: ## Build release .img.zip and .bosupd artifacts (TARGETS=...)
 	./build/scripts/build-all.sh $(BUILD_TARGETS)
+
+release: ## Prepare or resume a tested release for every model (no upload)
+	./build/scripts/build-all.sh --release $(BUILD_TARGETS)
+
+upload-draft: ## Upload verified assets to the existing tagged GitHub draft
+	./build/scripts/build-all.sh --upload-draft $(BUILD_TARGETS)
 
 tools: ## Build shared static aarch64 tools into work/tools
 	./build/scripts/build-tools.sh

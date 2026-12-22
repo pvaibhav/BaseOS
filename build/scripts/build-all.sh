@@ -1,88 +1,188 @@
 #!/bin/sh
-# Build every model's release artifacts from prepared inputs.
-# Usage: ./build-all.sh [target ...]
-#
-# Produces, per target, the two files a release publishes:
-#   work/<target>/baseos-<target>-<version>.img.zip   flash once
-#   work/<target>/baseos-<target>-<version>.bosupd    every update after that
-#
-# Inputs come from fetch-prepared.sh (or prepare-stock.sh), so this needs no
-# StockMod .img. The shared tools are built once and reused; the per-target work
-# is rootfs -> QEMU userspace smoke test -> native loader -> image -> update
-# payload; build-stockmod.sh runs the same sequence without the native loader.
-#
-# The structural gates on the prepared inputs live in verify-target.sh and run at
-# prepare or pack time, not here: they check assumptions about vendor firmware,
-# which does not change between code builds.
+# Build selected targets, prepare a verified release, or upload to an existing draft.
 set -eu
-
+set -f
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
-# shellcheck source=build/tools/docker-platform.sh
-. "$HERE/build/tools/docker-platform.sh"
-# shellcheck source=build/tools/common.sh
-. "$HERE/build/tools/common.sh"
-TARGETS="$*"
-[ -n "$TARGETS" ] || TARGETS="$(baseos_python "$HERE/build/tools/device_profile.py" list)"
+cd "$HERE"
+. build/tools/docker-platform.sh
+. build/tools/common.sh
 
-VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
-[ -n "$VERSION" ] || { echo "VERSION is empty" >&2; exit 1; }
-command -v zip >/dev/null 2>&1 || { echo "zip is required to package images" >&2; exit 1; }
+mode=build
+case "${1:-}" in
+  --release) mode=release; shift ;;
+  --upload-draft) mode=upload; shift ;;
+esac
+if [ "$mode" != build ] && [ "$#" -gt 0 ]; then
+  echo "A release requires every model" >&2
+  exit 2
+fi
 
-# Validate every target and its inputs up front, so a typo or a missing restore
-# is not discovered forty minutes into a ten-model build.
-for target in $TARGETS; do
-  baseos_python "$HERE/build/tools/device_profile.py" shell "$target" >/dev/null
-  work="$HERE/work/$target"
-  for artifact in source.json boot-prefix.img stock-harvest.tar; do
-    [ -f "$work/$artifact" ] || {
-      echo "missing $work/$artifact. Run ./build/prepare/fetch-prepared.sh $target" >&2
-      exit 1
-    }
+all="$(baseos_python build/tools/device_profile.py list)"
+targets="${*:-$all}"
+seen=""
+for target in $targets; do
+  case " $all " in *" $target "*) ;; *) echo "Unknown target: $target" >&2; exit 2 ;; esac
+  case " $seen " in *" $target "*) echo "Duplicate target: $target" >&2; exit 2 ;; esac
+  seen="$seen $target"
+  for input in source.json boot-prefix.img stock-harvest.tar; do
+    [ -f "work/$target/$input" ] || { echo "Missing $target/$input. Run make fetch." >&2; exit 1; }
   done
 done
+[ -n "$seen" ] || exit 2
+jobs="${JOBS:-2}"
+case "$jobs" in ''|*[!0-9]*|0*) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
+BASEOS_VERSION="$(tr -d ' \n' < VERSION)"
+case "$BASEOS_VERSION" in ''|*[!a-zA-Z0-9._+-]*) echo "Invalid VERSION" >&2; exit 1 ;; esac
+unset BASEOS_BUILD_ID
+BASEOS_BUILD_ID="$(baseos_build_id)"
+export BASEOS_VERSION BASEOS_BUILD_ID
+if [ "$mode" != build ]; then
+  revision="$(git rev-parse --verify HEAD)"
+  [ "$BASEOS_BUILD_ID" != unknown ] || { echo "Git build identity unavailable" >&2; exit 1; }
+fi
 
-baseos_ensure_tools "$HERE"
+lock=work/.build-lock
+mkdir "$lock" || { echo "Another build owns $lock. Check $lock/pid." >&2; exit 1; }
+echo $$ > "$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+pids=""
+# A terminated parent must not let another build in while workers still write.
+trap 'trap "" INT HUP TERM; for pid in $pids; do wait "$pid" || :; done; exit 1' INT HUP TERM
 
-for target in $TARGETS; do
-  echo
-  echo "=============================== $target"
-  "$HERE/build/scripts/build-rootfs.sh" "$target"
-  "$HERE/tests/integration/test-boot-qemu.sh" "$target"
-  "$HERE/build/scripts/build-native-boot.sh" "$target"
-  native="$HERE/work/$target/native-release"
-  "$HERE/build/scripts/build-image.sh" "$target" --native-release "$native/release"
-  "$HERE/build/scripts/build-update.sh" "$target"
+state() {
+  baseos_python build/tools/release_state.py "$@"
+}
 
-  work="$HERE/work/$target"
-  archive="$work/baseos-$target-$VERSION.img.zip"
-  rm -f "$archive"
-  # -j so the archive holds a bare baseos-<target>.img rather than work/<target>/,
-  # and -X so no host filesystem metadata rides along into a published file.
-  zip -q -j -X "$archive" "$work/baseos-$target.img"
-  echo "packaged $(basename "$archive")"
+identify() (
+  expected="$BASEOS_BUILD_ID"
+  unset BASEOS_BUILD_ID
+  head="$(git rev-parse --verify HEAD)" || exit 1
+  [ "$revision" = "$head" ] && [ "$expected" = "$(baseos_build_id)" ] &&
+    [ "$BASEOS_VERSION" = "$(tr -d ' \n' < VERSION)" ] ||
+    { echo "Release inputs changed during the build" >&2; exit 1; }
+  tag="$(git rev-parse --verify -q "refs/tags/v$BASEOS_VERSION" || echo untagged)"
+  ids="$(docker image inspect --format '{{.Id}}' $images)" || exit 1
+  state identify "$revision" "$expected" "$tag" "$ids"
+)
+
+# Resolve Docker tags once before starting any model workers.
+images=python:3.12-slim
+for stage in qemu h700-boot filesystems splash; do
+  image="$(baseos_image "$stage")"
+  images="$images $image"
 done
-
-echo
-echo "=== release artifacts for $VERSION ==="
-for target in $TARGETS; do
-  work="$HERE/work/$target"
-  for artifact in "baseos-$target-$VERSION.img.zip" "baseos-$target-$VERSION.bosupd"; do
-    [ -f "$work/$artifact" ] || continue
-    printf "  %-44s %s\n" "$artifact" "$(du -h "$work/$artifact" | cut -f1)"
+image="$(baseos_image rootfs "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+images="$images $image"
+if [ "$mode" != build ]; then
+  for stage in tests regression; do
+    image="$(baseos_image "$stage")"
+    images="$images $image"
   done
+fi
+
+if [ "$mode" != upload ]; then
+  command -v zip >/dev/null || { echo "zip is required" >&2; exit 1; }
+  baseos_ensure_tools "$HERE"
+  build/scripts/build-vulkan.sh
+  build/scripts/build-native-boot.sh --prepare
+  build/tools/kbuild-4.9.sh --prepare
+fi
+
+if [ "$mode" != build ]; then
+  key="$(identify)"
+  echo "Candidate $key ($BASEOS_BUILD_ID)"
+  if [ "$mode" = upload ]; then
+    state verify "$key" > "$lock/SHA256SUMS"
+    build/scripts/upload-draft.sh "$lock/SHA256SUMS"
+    exit
+  fi
+  pending="$(state pending "$key")"
+  if [ -n "$pending" ]; then
+    rm -f "work/release/$key/SHA256SUMS"
+  fi
+  case " $pending " in
+    *" shared "*)
+      tests/run.sh unit docker prepared emulation
+      pending="${pending#shared}"
+      ;;
+    *) echo "Reusing verified shared tests" ;;
+  esac
+  targets="$pending"
+fi
+
+# A shared USB build can serve multiple compatible kernels. Only this
+# preflight writes the shared directory, and each model checks its ABI.
+for target in $targets; do
+  build/scripts/build-usb-audio-modules.sh "$target"
 done
-echo
-# Checksums of the published *files*, which is what a user can check after
-# downloading. This is not the image-sha256 build-update.sh prints: that one
-# covers the decompressed slot image inside the payload and is what the update
-# engine verifies on the device after writing it (docs/07 §4). Both are worth
-# publishing; only this one is checkable with shasum against the download.
-echo "=== SHA-256 of each published file (for the release page) ==="
-for target in $TARGETS; do
-  for artifact in "baseos-$target-$VERSION.img.zip" "baseos-$target-$VERSION.bosupd"; do
-    path="$HERE/work/$target/$artifact"
-    [ -f "$path" ] || continue
-    sum="$(baseos_sha256_file "$path")"
-    printf "  %s  %s\n" "$sum" "$artifact"
+
+worker() {
+  failed=0
+  for target in $targets; do
+    # mkdir atomically assigns the next unclaimed model to a free worker.
+    mkdir "$lock/$target" 2>/dev/null || continue
+    log="work/$target/build.log"
+    echo "Building $target ($log)"
+    if build/scripts/build-target.sh "$target" "$mode" > "$log" 2>&1; then
+      echo "Completed $target"
+      echo ok > "$lock/$target/passed"
+    else
+      echo "Failed $target ($log)" >&2
+      tail -30 "$log" >&2
+      failed=1
+    fi
   done
-done
+  return "$failed"
+}
+
+set -- $targets
+[ "$jobs" -le "$#" ] || jobs="$#"
+rc=0
+if [ "$jobs" -gt 0 ]; then
+  cpus="$(docker info --format '{{.NCPU}}')"
+  [ "$cpus" -ge 1 ] || exit 1
+  [ "$jobs" -le "$cpus" ] || jobs="$cpus"
+  BASEOS_SPL_JOBS=$((cpus / jobs))
+  export BASEOS_SPL_JOBS
+  echo "$jobs workers, $BASEOS_SPL_JOBS CPU(s) per model"
+  while [ "$jobs" -gt 0 ]; do
+    worker &
+    pids="$pids $!"
+    jobs=$((jobs - 1))
+  done
+  for pid in $pids; do wait "$pid" || rc=1; done
+  pids=""
+fi
+
+if [ "$mode" = release ]; then
+  final="$(identify)"
+  [ "$key" = "$final" ] || { echo "Release inputs changed during the build" >&2; exit 1; }
+  # Keep successful models even when another failed. Never promote a mixed run.
+  set --
+  for target in $targets; do
+    if [ -f "$lock/$target/passed" ]; then
+      set -- "$@" "$target"
+    else
+      rc=1
+    fi
+  done
+  state complete "$key" "$@"
+  [ "$rc" = 0 ] || exit 1
+  state verify "$key" > "$lock/SHA256SUMS"
+  mv "$lock/SHA256SUMS" "work/release/$key/SHA256SUMS"
+  echo "Release verified. Checksums in work/release/$key/SHA256SUMS"
+  cat "work/release/$key/SHA256SUMS"
+else
+  [ "$rc" = 0 ] || exit 1
+  for target in $targets; do
+    [ -f "$lock/$target/passed" ] || exit 1
+    for suffix in img.zip bosupd; do
+      name="baseos-$target-$BASEOS_VERSION.$suffix"
+      path="work/$target/$name"
+      [ -s "$path" ] || { echo "Missing $path" >&2; exit 1; }
+      sha="$(baseos_sha256_file "$path")"
+      printf '  %s  %s\n' "$sha" "$name" >> "$lock/SHA256SUMS"
+    done
+  done
+  cat "$lock/SHA256SUMS"
+fi

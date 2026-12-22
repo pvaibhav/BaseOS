@@ -99,11 +99,15 @@ then `make flash TARGET=rg40xxv DISK=diskN` with the correct disk. Docker
 checks the profile. macOS writes the card with `diskutil` and `sudo dd`.
 Flashing erases the selected disk.
 
-`make build` builds the root filesystem, runs a QEMU smoke test of it, builds
-the fast native boot loader, assembles the card image and update file, and
-packages them. It rebuilds the shared tools when a required binary is missing,
-or when the build script, shared Dockerfile, or C sources and headers in
-`rootfs/src/` change.
+`make build` builds the root filesystem, boots it in QEMU through frontend
+startup, builds the fast native boot loader and packages the image and update.
+The first build caches the guest kernel inside the QEMU image. A change to
+`rootfs/src/` rebuilds the local programs while reusing the third-party tools.
+
+The default is two models at a time. Use `make build JOBS=1` to limit memory
+use, or set `JOBS` when calling the script directly. Each model has a log with
+stage timings in `work/<target>/build.log`. Avoid running individual build
+steps in the same checkout while the full build is running.
 
 Each step also runs on its own:
 
@@ -124,6 +128,36 @@ release will reject a `.bosupd` update built without the native loader; use
 The version number comes from the `VERSION` file at the top of the repository.
 `build/scripts/build-rootfs.sh` writes it, with the output of `git describe`, into
 `/etc/baseos-release` and `/etc/os-release` on the device.
+
+### Preparing a release
+
+Use a checkout with full Git history and tags. Fetch all models once, then run
+the same release command again after any failure.
+
+```sh
+make fetch
+make release
+```
+
+`make release` runs the unit, Docker, prepared and emulation suites once per
+candidate. Each model must pass QEMU and apply its own update to a scratch
+image. This includes checking the new slot, installed build and both user
+partitions. Hardware validation remains a separate step.
+
+The driver records the revision, version, tag, Docker image IDs, source and
+input hashes in `work/release/<candidate>/inputs.json`. A retry checks the
+recorded test results and hashes both packages before skipping a model.
+Changed build inputs start a new candidate. The driver writes `SHA256SUMS`
+in that directory only after every model passes. To use fewer workers on a
+retry, run `make release JOBS=1`.
+
+For distribution, prepare the release from a clean checkout at the intended
+`v<VERSION>` tag. After pushing that tag and creating a GitHub draft for it,
+run `make upload-draft` with the GitHub CLI authenticated. This command checks
+the local results, tag and remote draft, uploads missing files, replaces
+files with different SHA-256 digests and verifies all expected assets. An
+existing asset without a usable digest stops the upload. Rerun the command
+to retry. Publishing the draft is a separate manual action.
 
 ### Targets
 

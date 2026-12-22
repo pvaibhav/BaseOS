@@ -4,15 +4,19 @@
 #   . "$HERE/build/tools/common.sh"
 
 # Canonical list of static aarch64 binaries produced by build-tools.sh into work/tools/.
-BASEOS_TOOLS_LIST="busybox bash dropbearmulti curl fbsplash gptgrow gptslot sftp-server ewdbd axp-off charger-wait avahi-daemon boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate e2fsck"
+BASEOS_UPSTREAM_TOOLS="busybox bash dropbearmulti curl sftp-server ewdbd avahi-daemon e2fsck"
+BASEOS_LOCAL_TOOLS="fbsplash gptgrow gptslot axp-off charger-wait boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate"
+BASEOS_TOOLS_LIST="$BASEOS_UPSTREAM_TOOLS $BASEOS_LOCAL_TOOLS"
+BASEOS_GO_IMAGE=golang:1.26-alpine
 
-baseos_sha256_file() {
+baseos_sha256_file() (
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum "$1" | cut -d' ' -f1
+		sum="$(sha256sum "$1")" || exit 1
 	else
-		shasum -a 256 "$1" | cut -d' ' -f1
+		sum="$(shasum -a 256 "$1")" || exit 1
 	fi
-}
+	printf '%s\n' "${sum%% *}"
+)
 
 baseos_sha256_stdin() {
 	if command -v sha256sum >/dev/null 2>&1; then
@@ -22,23 +26,6 @@ baseos_sha256_stdin() {
 	fi
 }
 
-baseos_tools_current() {
-	_root="${1:?missing repo root}"
-	_tools="$_root/work/tools"
-	for _tool in $BASEOS_TOOLS_LIST; do
-		[ -x "$_tools/$_tool" ] || return 1
-	done
-	[ -s "$_tools/ca-certificates.crt" ] || return 1
-	[ -d "$_tools/licenses" ] || return 1
-	[ -f "$_tools/.stamp" ] || return 1
-	"$_root/build/tools/tools-stamp.sh" | cmp -s - "$_tools/.stamp"
-}
-
 baseos_ensure_tools() {
-	_root="${1:?missing repo root}"
-	if baseos_tools_current "$_root"; then
-		echo "Reusing shared tools in $_root/work/tools"
-	else
-		"$_root/build/scripts/build-tools.sh"
-	fi
+	"$1/build/scripts/build-tools.sh"
 }

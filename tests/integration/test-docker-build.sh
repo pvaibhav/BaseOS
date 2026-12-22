@@ -12,7 +12,7 @@ docker_cli="$(command -v docker)" || {
 bin="$(mktemp -d)"
 trap '/bin/rm -rf "$bin"' EXIT
 
-for tool in awk basename cat cmp cp curl cut dirname du file find grep head ls \
+for tool in awk basename cat cmp cp curl cut date dirname du file find grep head ls \
             mkdir mv rm sed sh shasum sort stat tail tr uname zip; do
   path="$(PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool")"
   ln -s "$path" "$bin/$tool"

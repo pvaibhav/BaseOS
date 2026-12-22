@@ -18,8 +18,8 @@ TARGET="${1:?usage: $0 <target>}"
 WORK="$HERE/work/$TARGET"
 IMAGE="$WORK/baseos-$TARGET.img"
 [ -f "$IMAGE" ] || { echo "missing $IMAGE (run build-image.sh $TARGET)" >&2; exit 1; }
-# The payload for the version currently in VERSION — work/ may hold several.
-BASEOS_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
+# Use the frozen release version when invoked by the pipeline.
+BASEOS_VERSION="${BASEOS_VERSION:-$(tr -d ' \n' < "$HERE/VERSION")}"
 PAYLOAD="$WORK/baseos-$TARGET-$BASEOS_VERSION.bosupd"
 [ -f "$PAYLOAD" ] || { echo "missing $PAYLOAD (run build-update.sh $TARGET)" >&2; exit 1; }
 echo "image:   $IMAGE"
@@ -36,10 +36,12 @@ cp -c "$IMAGE" "$CARD" 2>/dev/null || cp "$IMAGE" "$CARD"
 container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$WORK":/work:ro -v "$HERE/rootfs/src":/src:ro \
+  -v "$HERE/build/tools/image_extent.py":/image_extent.py:ro \
   -v "$CARD":/dev/mmcblk0 \
   -v "$HERE/rootfs/overlay/usr/sbin/baseos-update":/usr/sbin/baseos-update:ro \
   -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   -e TARGET="$TARGET" -e PAYLOAD_NAME="$(basename "$PAYLOAD")" \
+  -e EXPECTED_VERSION="$BASEOS_VERSION" -e EXPECTED_BUILD="${BASEOS_BUILD_ID:-}" \
   "$container_image" sh -euc '
   gcc -static -O2 -I/src -o /usr/sbin/gptslot /src/gptslot.c
 
@@ -74,7 +76,7 @@ else:
     raise SystemExit(f\"no partition named {name}\")
 " "$1"; }
 
-  digest() { dd if=/dev/mmcblk0 bs=512 skip="$1" count="$2" status=none | sha256sum | cut -d" " -f1; }
+  digest() { python3 /image_extent.py sha256 /dev/mmcblk0 "$1" "$2"; }
 
   eval "set -- $(extent rootfs)";     ROOT_BEFORE_START=$1; SLOT=$2
   eval "set -- $(extent UDISK)";      UDISK_START=$1; UDISK_SECTORS=$2
@@ -85,7 +87,16 @@ else:
   echo
 
   echo "== applying =="
-  want="$(tar -xOf "/mnt/sdcard/$PAYLOAD_NAME" manifest | sed -n "s/^image-sha256=//p")"
+  tar -xOf "/mnt/sdcard/$PAYLOAD_NAME" manifest > /tmp/manifest
+  field() { sed -n "s/^$1=//p" "$2"; }
+  want="$(field image-sha256 /tmp/manifest)"
+  build="$(field build /tmp/manifest)"
+  [ "$(field target /tmp/manifest)" = "$TARGET" ] &&
+    [ "$(field version /tmp/manifest)" = "$EXPECTED_VERSION" ] &&
+    [ -n "$build" ] && { [ -z "$EXPECTED_BUILD" ] || [ "$build" = "$EXPECTED_BUILD" ]; } || {
+      echo "FAIL: payload identity differs from the release candidate" >&2
+      exit 1
+    }
   baseos-update apply
   test ! -e "/mnt/sdcard/$PAYLOAD_NAME" || { echo "FAIL: applied payload remains" >&2; exit 1; }
   cat /tmp/splash.log
@@ -102,15 +113,23 @@ else:
 
   echo
   echo "== the new slot is the payload, byte for byte =="
-  got="$(digest "$1" "$2")"
+  python3 /image_extent.py copy /dev/mmcblk0 "$1" "$2" > /tmp/new.img
+  got="$(sha256sum /tmp/new.img)"
+  got="${got%% *}"
   test "$got" = "$want" || { echo "FAIL: new slot $got != payload $want" >&2; exit 1; }
   echo "$got"
 
   echo
   echo "== the new slot is a mountable rootfs =="
-  dd if=/dev/mmcblk0 of=/tmp/new.img bs=512 skip="$1" count="$2" status=none
   e2fsck -fn /tmp/new.img > /dev/null
-  debugfs -R "cat /etc/baseos-release" /tmp/new.img 2>/dev/null | grep -E "BASEOS_(VERSION|TARGET)="
+  debugfs -R "cat /etc/baseos-release" /tmp/new.img > /tmp/new.release 2>/dev/null
+  [ "$(field BASEOS_TARGET /tmp/new.release)" = "$TARGET" ] &&
+    [ "$(field BASEOS_VERSION /tmp/new.release)" = "$EXPECTED_VERSION" ] &&
+    [ "$(field BASEOS_BUILD /tmp/new.release)" = "$build" ] || {
+      echo "FAIL: installed rootfs identity differs from the payload manifest" >&2
+      exit 1
+    }
+  echo "verified $TARGET $EXPECTED_VERSION ($build)"
 
   echo
   echo "== user data was not touched =="
