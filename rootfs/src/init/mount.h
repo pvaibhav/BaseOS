@@ -218,8 +218,11 @@ static void wait_for_tf2(void)
 
 static int try_mount_card(const char *dev, const char *fstype)
 {
-    if (strcmp(fstype, "exfat") == 0)
+    if (strcmp(fstype, "exfat") == 0) {
+        /* Must be in place before the mount; without it exFAT works but leaks space. */
+        (void)load_module("/lib/modules/h700_exfat_rename.ko", "");
         return mount(dev, "/mnt/sdcard", "exfat", MS_NOATIME, NULL);
+    }
     return mount(dev, "/mnt/sdcard", "vfat", MS_NOATIME, "utf8,shortname=mixed");
 }
 

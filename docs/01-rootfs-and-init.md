@@ -15,7 +15,8 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
   `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-init`, `baseos-regs`,
   `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
 - Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
-  `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
+  `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`,
+  `h700_exfat_rename.ko`, plus
   `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
   and the PanVK Vulkan driver.
 - Vendor userspace that `build/manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
@@ -141,7 +142,8 @@ delegates maintenance, migration, installer, trial, and respawn sessions to
    Join the TF2 wait, then select USB-storage mode before mounting frontend
    storage.
 5. For normal startup (and when USB-storage preparation fails), mount usable
-   TF2 p1 or fall back to TF1 p7. Scan TF1 synchronously (mounting p7 read-only
+   TF2 p1 or fall back to TF1 p7. Load `h700_exfat_rename.ko` before an exFAT mount:
+   the vendor driver never frees a file that a rename replaces. Scan TF1 synchronously (mounting p7 read-only
    at `/mnt/system` when TF2 is mounted) for `baseos.conf`, `*.bosupd`, and
    `startup_sound.wav`. Resolve `baseos.conf` through the `/data` cache keyed by
    `BASEOS_BUILD`, default shadow hash, and `baseos.conf` stamp, running

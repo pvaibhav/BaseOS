@@ -25,7 +25,8 @@ aarch64-nextui-linux-gnu-strip --strip-debug \
 	/out/module/h700_late_usb.ko \
 	/out/module/h700_late_sdc1.ko \
 	/out/module/h700_rumble_pwm.ko \
-	/out/module/h700_panel_refresh.ko
+	/out/module/h700_panel_refresh.ko \
+	/out/module/h700_exfat_rename.ko
 KBUILD
 
 baseos_python "$HERE/build/tools/audio_module.py" verify "$TARGET"

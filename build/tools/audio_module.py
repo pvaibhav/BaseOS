@@ -25,8 +25,9 @@ SOURCE = ROOT / 'drivers/kernel-modules/h700-speaker-amp'
 LATE_USB = ROOT / 'drivers/kernel-modules/h700-late-usb'
 RUMBLE_PWM = ROOT / 'drivers/kernel-modules/h700-rumble-pwm'
 PANEL_REFRESH = ROOT / 'drivers/kernel-modules/h700-panel-refresh'
+EXFAT_RENAME = ROOT / 'drivers/kernel-modules/h700-exfat-rename'
 # The first name is the audio module; every name is built, checked and shipped.
-MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm', 'h700_panel_refresh')
+MODULES = ('h700_speaker_amp', 'h700_late_usb', 'h700_late_sdc1', 'h700_rumble_pwm', 'h700_panel_refresh', 'h700_exfat_rename')
 
 
 def digest(blob):
@@ -52,6 +53,7 @@ def stamp(target):
     h = hashlib.sha256(kernel + config)
     for path in (sorted(SOURCE.rglob('*')) + sorted(LATE_USB.rglob('*'))
                  + sorted(RUMBLE_PWM.rglob('*')) + sorted(PANEL_REFRESH.rglob('*'))
+                 + sorted(EXFAT_RENAME.rglob('*'))
                  + [Path(__file__), ROOT / 'build/scripts/build-h700-modules.sh',
                     ROOT / 'build/tools/kbuild-4.9.sh', ROOT / 'build/tools/kernel_abi.py']):
         if path.is_file():
@@ -89,10 +91,12 @@ def prepare(target, output):
     shutil.copyfile(RUMBLE_PWM / 'h700_rumble_pwm.c', module_dir / 'h700_rumble_pwm.c')
     shutil.copyfile(PANEL_REFRESH / 'h700_panel_refresh.c', module_dir / 'h700_panel_refresh.c')
     shutil.copyfile(PANEL_REFRESH / 'h700_panel_refresh_math.h', module_dir / 'h700_panel_refresh_math.h')
+    shutil.copyfile(EXFAT_RENAME / 'h700_exfat_rename.c', module_dir / 'h700_exfat_rename.c')
     with (module_dir / 'Makefile').open('a') as makefile:
         makefile.write((LATE_USB / 'Makefile').read_text())
         makefile.write((RUMBLE_PWM / 'Makefile').read_text())
         makefile.write((PANEL_REFRESH / 'Makefile').read_text())
+        makefile.write((EXFAT_RENAME / 'Makefile').read_text())
     start = kernel.index(b'Linux version ')
     banner = kernel[start:kernel.index(b'\0', start)].decode()
     names = {'linux_banner': 'LINUX_BANNER', 'sunxi_spk_event': 'SPK_EVENT',
