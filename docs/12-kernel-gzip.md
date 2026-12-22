@@ -39,7 +39,8 @@ card:
   unpacks an embedded 8 KiB LZ4 default ARGB logo (or falls back to a 4-pixel
   aligned `-O2` BMP decoder for custom `BOOTLOGO.BMP` artwork on `p2`),
   overlaps `pixel_fnv` during the backlight wait, unpacks an LZ4-compressed
-  copy of the unchanged vendor kernel, prepares the Linux device tree, and
+  copy of the vendor kernel with two shortened start-up waits (`START_WAITS` in
+  `bootloader/native/build.py`), prepares the Linux device tree, and
   starts Linux. Because it lives at +40 MiB and +48 MiB inside the 64 MiB
   `boot` partition, it sits clear of the stock fallback boot image at offset 0.
 - **Recovery U-Boot package** (`recovery-toc.bin` at sector 32800): the stock

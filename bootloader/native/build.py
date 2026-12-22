@@ -162,6 +162,46 @@ def model_policy(target, inventory):
     return policy
 
 
+# While Linux starts, it sleeps a 10 ms timer tick for each new kernel thread and 100 ms for the
+# root partition, although both are ready much sooner. Offsets in each unpacked kernel, by the
+# first digits of its SHA-256: the schedule_hrtimeout call in wait_task_inactive, the msleep call
+# in prepare_namespace, yield, system_state, _etext, schedule_hrtimeout.
+START_WAITS = {
+    "bebac83c": (0x487f8, 0xc9155c, 0x8ef6ac, 0xf3de84, 0x900000, 0x8f328c),  # rg28xx
+    "39cf8c3e": (0x487f8, 0xc9155c, 0x8f1f74, 0xf3de84, 0x900000, 0x8f5b54),  # rg34xx
+    "1332da28": (0x487f8, 0xcc155c, 0x906e1c, 0xf6de84, 0x920000, 0x90a9fc),  # rg34xxsp
+    "71d73e1d": (0x487c4, 0xcb155c, 0x8f4464, 0xf5de84, 0x910000, 0x8f8044),  # rg35xxh
+    "d10411bd": (0x487f8, 0xd0155c, 0x93b16c, 0xfbde84, 0x950000, 0x93ed4c),  # rg35xxplus
+    "dceb8673": (0x487c4, 0xcb155c, 0x8f4344, 0xf5de84, 0x910000, 0x8f7f24),  # rg35xxpro
+    "302f3f49": (0x487f8, 0xca155c, 0x8f248c, 0xf4de84, 0x900000, 0x8f606c),  # rg35xxsp
+    "74693b08": (0x487c4, 0xcc155c, 0x909104, 0xf6de84, 0x920000, 0x90cce4),  # rg40xxh
+    "8eebdca7": (0x487c4, 0xcc155c, 0x90a0cc, 0xf6de84, 0x920000, 0x90dcac),  # rg40xxv
+    "097aa5fd": (0x487c4, 0xcb155c, 0x8f54cc, 0xf5de84, 0x910000, 0x8f90ac),  # rgcubexx
+    "3328c2fa": (0x487f8, 0xcc155c, 0x90607c, 0xf6de84, 0x920000, 0x909c5c),  # rgsp
+}
+
+
+def shorten_start_waits(kernel):
+    """Let both waits yield to other tasks instead. After startup, wait_task_inactive sleeps as before."""
+    thread_wait, root_wait, yield_, state, etext, sleep = START_WAITS[sha(kernel)[:8]]
+    stub = etext - 0x100  # in the zero padding that ends the kernel's code
+    page = (state >> 12) - (stub >> 12)
+    def branch(at, to, link=1): return 0x14000000 | link << 31 | (to - at) >> 2 & 0x3ffffff
+    kernel = bytearray(kernel)
+    assert not any(kernel[stub:etext])
+    assert struct.unpack_from("<I", kernel, thread_wait)[0] == branch(thread_wait, sleep)
+    assert struct.unpack_from("<I", kernel, root_wait - 4)[0] == 0x52800c80  # mov w0, #100
+    struct.pack_into("<5I", kernel, stub,
+                     0x90000010 | (page & 3) << 29 | page >> 2 << 5,  # adrp x16, system_state
+                     0xb9400210 | (state & 0xfff) >> 2 << 10,         # ldr w16, [x16, :lo12:system_state]
+                     0x35000050,                                      # cbnz w16, 1f (startup is over)
+                     branch(stub + 12, yield_, link=0),
+                     branch(stub + 16, sleep, link=0))                # 1:
+    struct.pack_into("<I", kernel, thread_wait, branch(thread_wait, stub))
+    struct.pack_into("<I", kernel, root_wait, branch(root_wait, yield_))
+    return bytes(kernel)
+
+
 def build(target, inventory, output, single_cpu=False, kernel_probes=False, persistent=False, raw_capsule=False):
     assert not (persistent and raw_capsule), "choose one attempt mode"
     assert not output.exists(), "use a fresh immutable output directory"
@@ -193,10 +233,10 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
     assert end == len(original) and not parts[2] and not parts[3]
     kernel = gzip.decompress(parts[0])
     assert sha(kernel) == source_manifest["kernel_sha256"]
+    # Binary probes are restricted to the one inspected vendor Image.
+    assert not kernel_probes or sha(kernel) == "1332da28ef5dd078963c98cc4e11de816b8fddc7c7b75dab93b79eda68d01bf0"
+    kernel = shorten_start_waits(kernel)
     source_kernel_sha256 = sha(kernel)
-    if kernel_probes:
-        # Binary probes are restricted to the one inspected vendor Image.
-        assert source_kernel_sha256 == "1332da28ef5dd078963c98cc4e11de816b8fddc7c7b75dab93b79eda68d01bf0"
     output.mkdir(parents=True)
     clang = find_clang()
     lld = find_lld()
