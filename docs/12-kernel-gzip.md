@@ -148,7 +148,9 @@ and the kernel command line adds
 `initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init rootfstype=ext4 elevator=noop`. That device
 tree also sets the 1 ms switch-on delay of the eight always-on power rails to 0,
 because the kernel would sleep 10 ms for each, and the command line leaves out
-`earlyprintk`. The loader's first stage talks on the serial port at 1500000 baud;
+`earlyprintk`. It also leaves out `rcu_normal_after_boot`: RCU waits stay quick
+while the system runs, so closing a button device takes well under a millisecond
+instead of 26 to 60. The loader's first stage talks on the serial port at 1500000 baud;
 Linux still uses 115200. On Wi-Fi models, `h700_late_sdc1.ko` starts `sdc1`
 in the background right before `8821cs.ko` loads; non-Wi-Fi models never load
 it. The stock fallback boot files stay unchanged.

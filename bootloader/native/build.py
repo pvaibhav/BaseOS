@@ -259,7 +259,9 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
         fdt_mod.replace(linux_dtb, f"regulators@0/{rail}", "regulator-enable-ramp-delay",
                         struct.pack(">I", 1000), struct.pack(">I", 0))
     parts[4] = bytes(linux_dtb)
-    cmdline = (b"loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1 rootfstype=ext4 elevator=noop"
+    # RCU waits stay quick after startup, unlike in the stock boot image: closing a button
+    # device otherwise takes 26-60 ms, and each frontend program closes several.
+    cmdline = (b"loglevel=1 rcupdate.rcu_expedited=1 rootfstype=ext4 elevator=noop"
                b" initcall_blacklist=deeplay_encrypt_init,vin_init,brd_init")
     image = kg.join(original[:2048], parts, cmdline)
     assert len(image) <= 0x1000000 and len(image) % 512 == 0
