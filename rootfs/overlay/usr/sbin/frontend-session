@@ -105,23 +105,24 @@ if [ -s /run/usb-storage-device ]; then
 	while :; do sleep 3600; done
 fi
 
+# Open a card: device, folder, rw or ro. The vendor exFAT driver loses files on
+# FAT cards, the ones with anything but zeros here (see init/mount.h).
+open_card() {
+	mount -t vfat -o "$3,utf8,noatime,shortname=mixed" "$1" "$2" 2>/dev/null && return
+	cmp -s -n 53 "$1" /dev/zero 11 && mount -t exfat -o "$3,noatime" "$1" "$2" 2>/dev/null
+}
+
 # The card should already be mounted by baseos-init; retry here covers slow cards
 # and hot re-insertion after an unmount.
 n=0
 while ! mountpoint -q "$SD" 2>/dev/null; do
 	if [ "$n" -ge 15 ]; then
 		log "no card mounted after ${n}s"
-		important_splash -1 "INSERT SD CARD"
 		CARD_MISSING=1
 		break
 	fi
 	for dev in /dev/mmcblk1p1 /dev/mmcblk0p7; do
-		[ -b "$dev" ] || continue
-		mount -t vfat -o rw,utf8,noatime,shortname=mixed "$dev" "$SD" 2>/dev/null && break
-		# "auto" gets to the exFAT driver, which loses files on FAT cards: the ones
-		# with anything but zeros here (see init/mount.h).
-		cmp -s -n 53 "$dev" /dev/zero 11 || continue
-		mount -t auto -o noatime "$dev" "$SD" 2>/dev/null && break
+		[ -b "$dev" ] && open_card "$dev" "$SD" rw && break
 	done
 	mountpoint -q "$SD" 2>/dev/null && break
 	sleep 1
@@ -160,12 +161,12 @@ if mountpoint -q "$SD" 2>/dev/null; then
 			else
 				installer_status=$?
 				log "installer exited $installer_status"
-				important_splash -1 "INSTALL FAILED"
+				important_splash -1 "INSTALL FAILED: SEE BASEOS-BOOT.LOG"
 				INSTALL_FAILED=1
 			fi
 		else
 			log "installer missing after bootstrap"
-			important_splash -1 "INSTALL FAILED"
+			important_splash -1 "INSTALL FAILED: SEE BASEOS-BOOT.LOG"
 			INSTALL_FAILED=1
 		fi
 	fi
@@ -267,13 +268,27 @@ fi
 # NextUI's MinUI.zip or Slot's extracted System folder) onto the card (see the
 # README.txt expand-storage left on it). Show a clear prompt and wait for a
 # reboot; init respawns us, so pace the retry.
-if [ "$CARD_MISSING" -eq 1 ]; then
-	log "no card mounted — waiting for insertion"
-elif [ "$INSTALL_FAILED" -eq 1 ]; then
+if [ "$INSTALL_FAILED" -eq 1 ]; then
 	log "frontend install failed — waiting to retry"
 else
-	log "no frontend on card — waiting for the user to add one"
-	important_splash -1 "ADD FRONTEND TO SD CARD"
+	# BaseOS runs from TF1, so a card is always in. One in TF2 goes first.
+	card=TF1 add_to=SD dev=/dev/mmcblk0p7
+	[ ! -b /dev/mmcblk1 ] || card=TF2 add_to=TF2 dev=/dev/mmcblk1p1
+	mkdir -p /run/card
+	if [ "$(mountpoint -n "$SD" 2>/dev/null)" = "$dev $SD" ]; then
+		message="ADD FRONTEND TO $add_to CARD"
+	elif open_card "$dev" /run/card ro; then
+		umount /run/card
+		message="RESTART TO USE $card CARD"
+	else
+		# Never suggest a format for TF1: formatting it erases BaseOS.
+		case "$card $(blkid "$dev" 2>/dev/null)" in
+			TF1*|*'TYPE="vfat"'*|*'TYPE="exfat"'*) message="CANNOT READ $card CARD: CHECK IT ON A PC" ;;
+			*) message="CANNOT READ $card CARD: USE FAT32" ;;
+		esac
+	fi
+	log "no frontend to start: $message"
+	important_splash -1 "$message"
 fi
 [ "$CARD_MISSING" -eq 1 ] || start_diagnostics
 sleep 5

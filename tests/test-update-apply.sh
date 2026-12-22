@@ -211,7 +211,7 @@ EOF
   if baseos-update apply; then echo "FAIL: corrupt image accepted" >&2; exit 1; fi
   no_flip "hash mismatch"
   test -f /mnt/sdcard/baseos-rg40xxv-1.0.1.bosupd
-  grep -q "UPDATE FAILED" /tmp/splash.log || { echo "FAIL: no failure pill" >&2; exit 1; }
+  grep -q "UPDATE FAILED: SEE BASEOS-BOOT.LOG" /tmp/splash.log || { echo "FAIL: no failure pill" >&2; exit 1; }
   echo "ok: written but never committed"
 
   echo "== a card with no A/B layout is left alone =="

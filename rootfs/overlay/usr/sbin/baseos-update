@@ -327,7 +327,7 @@ apply() {
 
 	if ! select_payload; then
 		if [ "$REJECTED" -eq 1 ]; then
-			splash -1 "UPDATE FAILED"
+			splash -1 "UPDATE FAILED: SEE BASEOS-BOOT.LOG"
 			cleanup
 			return 1
 		fi
@@ -365,7 +365,7 @@ apply() {
 		done
 	}; then
 		update_log "write to the inactive slot failed — GPT untouched"
-		splash -1 "UPDATE FAILED"
+		splash -1 "UPDATE FAILED: SEE BASEOS-BOOT.LOG"
 		cleanup
 		return 1
 	fi
@@ -391,7 +391,7 @@ apply() {
 	} | sha256sum | cut -d' ' -f1)"
 	if [ "$got_sha" != "$want_sha" ]; then
 		update_log "verify failed (got $got_sha want $want_sha) — GPT untouched"
-		splash -1 "UPDATE FAILED"
+		splash -1 "UPDATE FAILED: SEE BASEOS-BOOT.LOG"
 		cleanup
 		return 1
 	fi
@@ -400,7 +400,7 @@ apply() {
 	if ! flip_output="$(/usr/sbin/gptslot "$DISK" flip 2>&1)"; then
 		[ -z "$flip_output" ] || printf "%s\n" "$flip_output" >> "$LOG" 2>/dev/null
 		update_log "written and checked, but the slot flip failed — still running the old slot"
-		splash -1 "UPDATE FAILED"
+		splash -1 "UPDATE FAILED: SEE BASEOS-BOOT.LOG"
 		cleanup
 		return 1
 	fi
