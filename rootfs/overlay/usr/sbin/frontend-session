@@ -281,10 +281,12 @@ else
 		umount /run/card
 		message="RESTART TO USE $card CARD"
 	else
-		# Never suggest a format for TF1: formatting it erases BaseOS.
+		# Formatting erases a card, and in TF1 also BaseOS. Suggest it only for a
+		# card in TF2 that clearly has another format; others may be repairable.
+		message="CANNOT READ $card CARD: CHECK IT ON A PC"
 		case "$card $(blkid "$dev" 2>/dev/null)" in
-			TF1*|*'TYPE="vfat"'*|*'TYPE="exfat"'*) message="CANNOT READ $card CARD: CHECK IT ON A PC" ;;
-			*) message="CANNOT READ $card CARD: USE FAT32" ;;
+			TF1*|*'TYPE="vfat"'*|*'TYPE="exfat"'*) ;;
+			*TYPE=*) message="CANNOT READ $card CARD: USE FAT32" ;;
 		esac
 	fi
 	log "no frontend to start: $message"

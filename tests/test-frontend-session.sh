@@ -514,8 +514,8 @@ echo /dev/mmcblk1p1 > /tmp/open-card
 expect 'ADD FRONTEND TO TF2 CARD'
 for format in ntfs ext4 unknown vfat exfat; do
 	case "$format" in
-		vfat|exfat) advice='CHECK IT ON A PC' ;;
-		*) advice='USE FAT32' ;;
+		ntfs|ext4) advice='USE FAT32' ;;
+		*) advice='CHECK IT ON A PC' ;;
 	esac
 	for tf1 in opened refused; do
 		state="$format card in TF2 refused, TF1 $tf1"
