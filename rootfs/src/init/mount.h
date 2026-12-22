@@ -211,10 +211,31 @@ static void wait_for_tf2(void)
     }
 }
 
+/* The exFAT driver reads the allocation bitmap one sector at a time. Read it in
+ * large pieces first; the open device keeps it cached until the mount is done.
+ * Stop at 4 MiB, more than cards need: a damaged header can claim anything. */
+static int preread_exfat_bitmap(const char *dev)
+{
+    static unsigned char buf[128 * 1024];
+    uint32_t heap, clusters;
+    int size = 512, fd = open(dev, O_RDONLY | O_CLOEXEC);
+    if (fd < 0 || ioctl(fd, BLKBSZSET, &size) < 0 || pread(fd, buf, 512, 0) != 512 ||
+        memcmp(buf + 3, "EXFAT   ", 8) != 0)
+        return fd;
+    memcpy(&heap, buf + 88, 4);
+    memcpy(&clusters, buf + 92, 4);
+    for (uint32_t at = 0; at < clusters / 8 && at < 4 << 20; at += sizeof(buf))
+        if (pread(fd, buf, sizeof(buf), (off_t)heap * 512 + at) <= 0) break;
+    return fd;
+}
+
 static int try_mount_card(const char *dev, const char *fstype)
 {
-    return mount(dev, "/mnt/sdcard", fstype, MS_NOATIME,
-                 strcmp(fstype, "vfat") == 0 ? "utf8,shortname=mixed" : NULL);
+    int fd = strcmp(fstype, "exfat") == 0 ? preread_exfat_bitmap(dev) : -1;
+    int rc = mount(dev, "/mnt/sdcard", fstype, MS_NOATIME,
+                   strcmp(fstype, "vfat") == 0 ? "utf8,shortname=mixed" : NULL);
+    if (fd >= 0) close(fd);
+    return rc;
 }
 
 static int has_extension_file(const char *dir_path, const char *ext)
