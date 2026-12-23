@@ -1,6 +1,6 @@
-/* AXP2202 (AXP717 register map) soft poweroff. Keep the kernel driver bound;
- * identify its client before touching the single supported register, 0x27.
- * Without --now this is a read-only probe. See docs/05-runtime-power-network.md.
+/* AXP2202 (AXP717 register map) startup timing and soft poweroff.
+ * Keep the kernel driver bound and identify its client before accessing it.
+ * With no arguments this is a read-only probe.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -19,6 +19,8 @@
 #define DRIVER_SUBPATH    "/bus/i2c/drivers/axp20x-i2c"
 #define EXPECT_ADDR       0x34
 #define REG_PWROFF_EN     0x22   /* power-off enable control */
+#define REG_BUTTON_TIMING 0x26
+#define ONLEVEL_MASK      0x03   /* bits 1:0 = 00 selects 128 ms */
 #define REG               0x27   /* software power-off / reset control */
 #define REG_IRQ_EN_FIRST  0x40
 #define REG_IRQ_EN_LAST   0x44
@@ -120,10 +122,38 @@ static int rd(int fd, unsigned char *out)
 static int wr(int fd, unsigned char reg, unsigned char val)
 {
 	unsigned char buf[2] = { reg, val };
+	ssize_t n = write(fd, buf, sizeof buf);
 
-	if (write(fd, buf, sizeof buf) != (ssize_t)sizeof buf) {
+	if (n != (ssize_t)sizeof buf) {
+		if (n >= 0)
+			errno = EIO;
 		fprintf(stderr, "axp-off: write 0x%02x to reg 0x%02x: %s\n",
 			val, reg, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+static int set_short_press(int fd)
+{
+	unsigned char current, target, actual;
+
+	if (rd_reg(fd, REG_BUTTON_TIMING, &current)) {
+		fprintf(stderr, "axp-off: read REG26H: %s\n", strerror(errno));
+		return -1;
+	}
+	target = current & ~ONLEVEL_MASK;
+	if (target == current)
+		return 0;
+	if (wr(fd, REG_BUTTON_TIMING, target))
+		return -1;
+	if (rd_reg(fd, REG_BUTTON_TIMING, &actual)) {
+		fprintf(stderr, "axp-off: verify REG26H: %s\n", strerror(errno));
+		return -1;
+	}
+	if (actual != target) {
+		fprintf(stderr, "axp-off: REG26H expected 0x%02x, read 0x%02x\n",
+			target, actual);
 		return -1;
 	}
 	return 0;
@@ -269,17 +299,18 @@ int main(int argc, char **argv)
 	const char *sysroot;
 	char bus_path[512], whence[128], part[64];
 	unsigned bus = 0, addr = 0;
-	int fd, i, arm = 0;
+	enum { PROBE, SHORT_PRESS, POWEROFF } mode = PROBE;
+	int fd;
 	unsigned long funcs;
 	unsigned char cur, val;
 
-	for (i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--now"))
-			arm = 1;
-		else {
-			fprintf(stderr, "usage: axp-off [--now]\n");
-			return 2;
-		}
+	if (argc == 2 && !strcmp(argv[1], "--now"))
+		mode = POWEROFF;
+	else if (argc == 2 && !strcmp(argv[1], "--short-press"))
+		mode = SHORT_PRESS;
+	else if (argc != 1) {
+		fprintf(stderr, "usage: axp-off [--short-press | --now]\n");
+		return 2;
 	}
 
 	sysroot = getenv("BASEOS_SYS_ROOT");
@@ -320,6 +351,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "axp-off: I2C_SLAVE_FORCE 0x%02x: %s\n", addr, strerror(errno));
 		return 1;
 	}
+	if (mode == SHORT_PRESS)
+		return set_short_press(fd) != 0;
+
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: read REG27H: %s\n", strerror(errno));
 		return 1;
@@ -328,7 +362,7 @@ int main(int argc, char **argv)
 	val = SOFT_PWROFF_VALUE;
 
 	printf("axp-off: REG27H 0x%02x -> 0x%02x\n", cur, val);
-	if (!arm) {
+	if (mode == PROBE) {
 		printf("axp-off: not armed (pass --now to cut power)\n");
 		return 0;
 	}
@@ -341,6 +375,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "axp-off: final REG27H read failed; refusing power cut\n");
 		return 1;
 	}
+	(void)set_short_press(fd);
 	fflush(stdout);
 
 	{

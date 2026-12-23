@@ -112,7 +112,8 @@ empties the directory.
 
 The kernel, or the vendor initramfs on a card that still has one, runs
 `/init`. This is a regular executable script that executes BusyBox init.
-`/etc/inittab` runs `/usr/sbin/baseos-init sysinit`, then respawns
+`/etc/inittab` runs `/usr/sbin/baseos-init sysinit`, then waits for
+`/usr/sbin/axp-off --short-press` to set the power-on delay. It respawns
 `/usr/sbin/baseos-init frontend` (which executes normal frontends directly and
 delegates maintenance, migration, installer, trial, and respawn sessions to
 `frontend-session`) and a serial getty. It invokes `rcK` on shutdown.

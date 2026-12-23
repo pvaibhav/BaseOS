@@ -185,6 +185,18 @@ See [validation coverage](06-status-and-lessons.md) for hardware checks.
 
 ## 5. Power button and shutdown
 
+Press POWER for at least 128 ms to start the handheld after shutdown.
+The vendor kernel resets the delay at boot. Before launching the frontend,
+BusyBox init runs `axp-off --short-press` to set and verify the delay.
+This also covers frontends that cut power directly, such as NextUI.
+The helper clears only bits 1 and 0 of AXP2202 register `0x26`. Sleep,
+wake and forced shutdown keep their existing settings.
+
+`axp-off --now` also sets the delay before cutting power. This covers
+charger-only boots that shut down during system initialization.
+If the timing change fails, startup or shutdown continues. With no
+arguments, `axp-off` remains a read-only probe.
+
 BaseOS provides `poweroff` and `reboot` wrappers (`baseos-poweroff` and
 `baseos-reboot`) that perform a safe direct shutdown by default, without
 routing through BusyBox `init`'s `rcK` teardown (which can hang in black-screen

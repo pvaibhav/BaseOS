@@ -1,6 +1,7 @@
 # BusyBox init for BaseOS on H700.
 # Kernel runs /init -> /sbin/init (busybox) which reads this file.
 ::sysinit:/usr/sbin/baseos-init sysinit
+::wait:/usr/sbin/axp-off --short-press
 ::respawn:/usr/sbin/baseos-init frontend
 # Serial console on the debug UART (dev builds; harmless without a cable).
 ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100

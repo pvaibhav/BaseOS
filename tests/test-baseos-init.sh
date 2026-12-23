@@ -9,6 +9,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # 1. inittab routes sysinit and frontend respawn through baseos-init.
 grep -qx '::sysinit:/usr/sbin/baseos-init sysinit' "$HERE/rootfs/overlay/etc/inittab" \
 	|| fail "inittab does not invoke baseos-init sysinit"
+grep -qx '::wait:/usr/sbin/axp-off --short-press' "$HERE/rootfs/overlay/etc/inittab" \
+	|| fail "inittab must set the 128 ms power button threshold before frontend startup"
 grep -qx '::respawn:/usr/sbin/baseos-init frontend' "$HERE/rootfs/overlay/etc/inittab" \
 	|| fail "inittab does not invoke baseos-init frontend"
 
