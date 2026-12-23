@@ -3,7 +3,7 @@
 BaseOS is a small, fast operating system for Anbernic RG XX handhelds. It
 handles the hardware and starts your choice of frontend:
 [NextUI](https://nextui.loveretro.games), [Slot](https://slot-cfw.fyi),
-[spruceOS](https://spruceui.github.io), or your own. It has no menu of its own.
+[spruceOS](https://spruceui.github.io), [and more](#frontends), or your own. It has no menu of its own.
 
 **[Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)** · **[Download latest release](https://github.com/pvaibhav/BaseOS/releases/latest)**
 
@@ -20,11 +20,13 @@ All 11 Anbernic H700 handhelds are supported:
 
 ## Startup time
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 2.58 seconds in v1.6.0](assets/boot-times.svg)
+![Total BaseOS startup time across releases, from about 6.7 seconds to 1.7 seconds in v1.7.1 pre-release](docs/assets/boot-times.svg)
 
-Times include kernel loading but not frontend loading. In v1.6.0, BaseOS starts
-in 2.58 seconds on the RG SP and 2.61 seconds on the RG28XX. Power-on to Slot's
-first frame on the RG SP takes about 5 seconds.
+Times measure power-on to frontend handoff (bootloader and kernel included,
+before the frontend starts). BaseOS hands off to the frontend in 2.58 seconds on
+the RG SP and 2.61 seconds on the RG28XX in v1.6.x, and in about 1.7 seconds on
+both in the v1.7.1 pre-release. Power-on to Slot's first frame takes about 5
+seconds on the RG SP (v1.6.x).
 
 ## Features
 
@@ -56,6 +58,14 @@ for setup:
   [my Slot fork](https://github.com/pvaibhav/slot).
 - **[spruceOS](https://spruceui.github.io):** full-featured frontend with
   optional two-card setup through its installer.
+- **[plorpOS](https://github.com/thwonp/plorpOS):** fast frontend with a full
+  music player and a wide range of systems. For the RG SP, RG34XX SP, RG35XX H,
+  RG35XX SP and RG28XX.
+- **[omega-zero](https://oauramos.github.io/omega-zero/):** a shelf of carts and
+  discs for Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation.
+  Made for the RG35XX SP; other models are less tested.
+- **[Start-UI](https://github.com/plutoncas-spec/Start-UI):** minimalist
+  frontend for classic systems up to PlayStation. RG34XX only for now.
 - **Your own frontend:** place a glibc AArch64 binary at `System/frontend` or a
   shell script at `System/launch_frontend.sh` on your card.
 
@@ -113,8 +123,8 @@ Build instructions and technical docs live in [CONTRIBUTING.md](CONTRIBUTING.md)
 ## License
 
 BaseOS's own scripts, userspace tools, and documentation are licensed under the
-[MIT License](LICENSE). Out-of-tree Linux kernel modules (`src/h700-*`) and
-U-Boot SPL integration code (`experiments/h700-boot-speed/spl/`) are licensed
+[MIT License](LICENSE). Out-of-tree Linux kernel modules (`drivers/kernel-modules/h700-*`) and
+U-Boot SPL integration code (`bootloader/spl/`) are licensed
 under GPL-2.0.
 
 BaseOS releases also bundle third-party open-source software and stock firmware

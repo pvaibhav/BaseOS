@@ -15,17 +15,17 @@ chmod +x "$TMP/bin/fbsplash"
 run_splash() {
 	BASEOS_FBSPLASH="$TMP/bin/fbsplash" \
 	BASEOS_TEST_SPLASH_LOG="$TMP/splash.log" \
-		sh "$HERE/overlay/usr/bin/baseos-splash" "$@"
+		sh "$HERE/rootfs/overlay/usr/bin/baseos-splash" "$@"
 }
 
 # The regular boot chain has no splash process on its critical path.
 if grep -Eq 'baseos-splash|fbsplash' \
-	"$HERE/overlay/init" "$HERE/overlay/etc/init.d/rcS"; then
+	"$HERE/rootfs/overlay/init" "$HERE/rootfs/src/baseos-init.c" "$HERE/rootfs/src/init"/*.h; then
 	echo "routine boot script invokes the splash renderer" >&2
 	exit 1
 fi
 if grep -Eq '(^|[[:space:]])splash[[:space:]]+100' \
-	"$HERE/overlay/usr/sbin/frontend-session"; then
+	"$HERE/rootfs/overlay/usr/sbin/frontend-session"; then
 	echo "frontend hand-off invokes routine splash progress" >&2
 	exit 1
 fi
@@ -33,7 +33,7 @@ fi
 # Only the wrapper may reach the renderer. A script calling fbsplash directly
 # could omit the message, and a message-less call is a full-screen repaint that
 # erases whatever boot logo the user has on p2.
-direct="$(grep -rl "fbsplash" "$HERE/overlay" | grep -v "/baseos-splash$" || true)"
+direct="$(grep -rl "fbsplash" "$HERE/rootfs/overlay" | grep -v "/baseos-splash$" || true)"
 if [ -n "$direct" ]; then
 	echo "overlay scripts invoke the renderer directly: $direct" >&2
 	exit 1

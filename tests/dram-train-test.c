@@ -406,7 +406,7 @@ static const unsigned int dram_vendor_candidates[][32] = {
 /* Include the real SPL source directly! */
 #define DRAM_NATIVE 1
 #define BASEOS_DRAM_HOST_TEST 1
-#include "../experiments/h700-boot-speed/spl/dram-select.c"
+#include "../bootloader/spl/dram-select.c"
 
 static unsigned long run_init(void)
 {

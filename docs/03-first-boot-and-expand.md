@@ -21,7 +21,7 @@ also keeps the flashable image small, because p7 is small in the image. BusyBox
 already ships `mkfs.vfat`, `partprobe` and `blockdev`, so no extra tools are
 needed.
 
-## 2. `gptgrow`: GPT growth and kernel live-resize (`tools/gptgrow.c`)
+## 2. `gptgrow`: GPT growth and kernel live-resize (`rootfs/src/gptgrow.c`)
 
 `gptgrow /dev/mmcblk0` is a static C tool with no dependencies. It:
 
@@ -40,12 +40,14 @@ stay mounted, so `/dev/mmcblk0p7` shows the new size immediately without a
 reread. Against a plain file, the ioctl fails with `ENOTTY` and is skipped, but
 the tool still rewrites the GPT. That is the offline test path.
 
-`test-expand-storage.sh` covers GPT growth and repeat runs on synthetic images.
+`tests/integration/test-expand-storage.sh` (run by `make test-docker`) covers GPT
+growth and repeat runs on synthetic images.
 See [hardware coverage](06-status-and-lessons.md) for device checks.
 
-## 3. `expand-storage`: the first-boot orchestrator (`overlay/usr/sbin/expand-storage`)
+## 3. `expand-storage`: the first-boot orchestrator (`rootfs/overlay/usr/sbin/expand-storage`)
 
-`rcS` runs it before mounting the card. It:
+`baseos-init` runs it after mounting `/data` and completing native boot
+acceptance, before mounting the frontend card. It:
 
 1. runs `gptgrow /dev/mmcblk0` to grow the GPT and call BLKPG. The exit code
    decides whether to continue:
@@ -65,7 +67,7 @@ See [hardware coverage](06-status-and-lessons.md) for device checks.
    `/usr/share/baseos/`, runs `sync`, and unmounts.
 
 Before the frontend card is mounted, the script logs to `/data/baseos-boot.log`,
-which persists on p6. Once the card is writable, rcS appends that buffer to
+which persists on p6. Once the card is writable, `baseos-init` appends that buffer to
 `/mnt/sdcard/baseos-boot.log` and removes the buffer. If mounting fails, the
 buffer stays for recovery after power-off.
 
@@ -85,9 +87,10 @@ it. The user then:
    volume with `README.txt` and `baseos.conf`;
 2. copies a frontend onto it. For NextUI, that is `MinUI.zip` and any
    `nextui.*.pakz` files;
-3. reboots the handheld.
+3. puts the card back and starts the handheld. A card put into TF2 while the
+   message is on the screen is used within a few seconds, without a restart.
 
-On the next normal boot, `frontend-session` extracts `.tmp_update/h700.sh` from
+`frontend-session` then extracts `.tmp_update/h700.sh` from
 `MinUI.zip` when needed and runs that frontend installer. Pending `*.pakz` files
 also trigger it. BaseOS shows a static installation or update pill; see
 [boot splash](04-boot-splash.md).

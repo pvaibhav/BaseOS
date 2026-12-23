@@ -1,4 +1,4 @@
-"""Run the installed shell scripts in a disposable BusyBox chroot.
+"""Run baseos-init and the installed shell scripts in a disposable BusyBox chroot.
 
 All hardware, mount, kill and power commands are stubs inside that chroot.
 The C tests separately exercise actual PMIC and input logic with fake devices.
@@ -45,9 +45,12 @@ class Boot:
         self.write("dev/urandom", "seed")
         self.write("etc/hostname", "baseos\n")
         self.write("data/update/state", "trial\n")
-        for script in ("etc/init.d/rcS", "etc/init.d/rcK", "usr/sbin/baseos-charger",
+        for script in ("etc/init.d/rcK", "usr/sbin/baseos-charger",
                        "usr/bin/baseos-splash", "usr/share/baseos/boot-log.sh"):
-            self.write(script, (ROOT / "overlay" / script).read_bytes(), executable=True)
+            self.write(script, (ROOT / "rootfs/overlay" / script).read_bytes(), executable=True)
+        init_bin = Path(os.environ.get("BASEOS_INIT_BIN", "/tmp/baseos-init"))
+        if init_bin.is_file():
+            self.write("usr/sbin/baseos-init", init_bin.read_bytes(), executable=True)
         self.stub("bin/mount", '''
 case "$*" in
   *'remount,rw /data'*) exit "${REMOUNT_FAIL:-0}" ;;
@@ -104,9 +107,12 @@ exit "${SPLASH_STATUS:-0}"
     def stub(self, path, body):
         self.write(path, f'#!/bin/sh\nprintf "%s %s\\n" "{path}" "$*" >> /run/calls\n{body}\n', True)
 
-    def start(self, script="etc/init.d/rcS"):
-        self.proc = subprocess.Popen(["chroot", str(self.root), "/bin/sh", "/" + script],
-                                     env=self.env, stdout=subprocess.DEVNULL,
+    def start(self, script=None):
+        if script is None:
+            cmd = ["chroot", str(self.root), "/usr/sbin/baseos-init", "sysinit"]
+        else:
+            cmd = ["chroot", str(self.root), "/bin/sh", "/" + script]
+        self.proc = subprocess.Popen(cmd, env=self.env, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, start_new_session=True)
 
     def calls(self):
@@ -127,7 +133,7 @@ exit "${SPLASH_STATUS:-0}"
         self.await_call("usr/sbin/charger-wait")
         assert self.proc.poll() is None
         calls = self.calls()
-        assert "insmod" not in calls and "baseos-update" not in calls, calls
+        assert "insmod" not in calls and "baseos-update" not in calls and "hwclock" not in calls, calls
         assert "fbsplash" not in calls, calls
         assert self.read("sys/class/power_supply/axp2202-battery/work_led") == "0"
         assert self.read("sys/class/backlight/backlight/brightness") == "0"
@@ -146,7 +152,7 @@ exit "${SPLASH_STATUS:-0}"
         if "usr/sbin/charger-wait" in self.calls():
             assert (self.root / "run/boot-feedback").exists()
             assert self.calls().count("usr/bin/fbsplash 100\n") == 1
-            assert self.calls().index("usr/bin/fbsplash") < self.calls().index("sbin/insmod")
+            assert self.calls().index("usr/bin/fbsplash") < self.calls().index("usr/sbin/baseos-update boot-check")
         else:
             assert "fbsplash" not in self.calls()
 

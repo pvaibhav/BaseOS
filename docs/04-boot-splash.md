@@ -6,7 +6,7 @@ Custom `bootlogo.bmp` artwork needs no runtime detection or setting.
 
 ## 1. Framebuffer renderer
 
-`src/fbsplash.c` builds a static renderer with this interface:
+`rootfs/src/fbsplash.c` builds a static renderer with this interface:
 
 ```text
 fbsplash <progress 0-100>               full-screen static logo
@@ -35,10 +35,13 @@ files for offline checks.
 
 ## 2. Bootlogo generation
 
-`tools/make-bootlogo.sh <target>` generates `work/<target>/bootlogo.bmp` in the
+`build/tools/make-bootlogo.sh <target>` generates `work/<target>/bootlogo.bmp` in the
 target's vendor format, a 24-bit, uncompressed, bottom-up BMP at the device's
-resolution. `build-image.sh` regenerates the logo and copies it onto p2 without
-changing the prepared boot prefix.
+resolution. `build/scripts/build-all.sh` generates this file before compiling the native
+loader (so the loader embeds an 8 KiB LZ4 copy matched by four high-entropy
+sectors on `p2`), and `build/scripts/build-image.sh` writes the same byte-identical BMP onto
+`p2` without changing the prepared boot prefix. Custom `bootlogo.bmp` artwork on
+`p2` misses the four-sector match and decodes from `p2` automatically.
 
 ### 2.1 Panel rotation
 
@@ -69,13 +72,15 @@ replacing the boot-resource artwork separately.
 |---|---|---|
 | growing + formatting storage | `EXPANDING STORAGE` | boot stage 45 |
 | writing + verifying a system update | `UPDATING SYSTEM` | 0 → 98 (own scale) |
-| system update rejected or unwritable | `UPDATE FAILED` | none |
+| system update rejected or unwritable | `UPDATE FAILED: SEE BASEOS-BOOT.LOG` | none |
 | restoring the previous system slot | `RESTORING SYSTEM` | none |
 | first frontend install | `INSTALLING FRONTEND` | boot stage 85 |
 | frontend update | `UPDATING FRONTEND` | boot stage 85 |
-| card unavailable | `INSERT SD CARD` | none |
-| installer cannot run | `INSTALL FAILED` | none |
-| no installed frontend or installer | `ADD FRONTEND TO SD CARD` | none |
+| installer cannot run | `INSTALL FAILED: SEE BASEOS-BOOT.LOG` | none |
+| no frontend or installer on the card | `ADD FRONTEND TO SD CARD` | none |
+| card refused, with a known format other than FAT32 or exFAT | `WRONG CARD FORMAT` | none |
+| any other card refused | `SD CARD CORRUPTED, PLEASE CHECK` | none |
+| card changed while waiting, but the old one is still busy | `PRESS RESET TO CONTINUE` | none |
 | one-time v1.4.0 boot-pair migration | `OPTIMISING STARTUP: KEEP POWER ON` | none |
 | installing the fast native boot loader | `SPEEDING UP BOOT` | none |
 | boot areas written but not verified | `BOOT UPDATE FAILED: KEEP POWER ON` | none |

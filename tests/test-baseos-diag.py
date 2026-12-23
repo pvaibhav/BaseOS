@@ -23,7 +23,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "overlay/usr/sbin/baseos-diag"
+SCRIPT = REPO / "rootfs/overlay/usr/sbin/baseos-diag"
 
 CAPSULE_SECTOR, CAPSULE_SIZE, SECONDARY_SECTOR = 16, 131072, 512
 BOOT0_SIZE = 65536
@@ -393,15 +393,27 @@ class Diagnostics(unittest.TestCase):
         self.install_state(done="installed")
         self.latched()
         self.assertEqual(self.loader(), "Loader: stock (the fast loader's start failed: it is installed, but its last "
-                                        "start did not reach Linux, so the chip's latch now selects the stock loader)")
+                                        "start did not reach Linux, so this start used the stock loader)")
 
     def test_fast_start_failed_its_health_check(self):
-        self.install_state(done="installed", log=INSTALL_LOG + (
+        log = INSTALL_LOG + (
             "native: a fast start reached Linux but failed its health check (7.81 s): native-health: acceptance refused "
-            "(6): still waiting for the GPU (/dev/mali0) after 6 s; watchdog not reloaded \n"))
+            "(6): still waiting for the GPU (/dev/mali0) after 6 s; watchdog not reloaded \n")
+        reason = ("its last start reached Linux and failed its health check (acceptance refused (6): "
+                  "still waiting for the GPU (/dev/mali0) after 6 s; watchdog not reloaded)")
+        self.install_state(done="installed", log=log)
         self.latched()
-        self.assertIn("its last start reached Linux and failed its health check (acceptance refused (6): "
-                      "still waiting for the GPU (/dev/mali0) after 6 s; watchdog not reloaded)", self.loader())
+        self.assertIn(reason, self.loader())
+        # The helper has cleared the latch for another try: same start, same reason.
+        retry = ("native: found primary this, package this, firmware this, image this, pair held, battery 80%, "
+                 "charger no\nnative: stock latch cleared\nnative: installed\n")
+        self.result("start-failed the last start with the fast loader did not finish; the next start tries it again")
+        self.set_regs(gp14="00000000", gp15="00000000")
+        self.install_state(done="installed", log=log + retry)
+        self.assertIn(reason, self.loader())
+        # A later start that does not reach Linux has no reason of its own.
+        self.install_state(done="installed", log=log + retry + retry)
+        self.assertIn("did not reach Linux", self.loader())
 
     def test_interrupted_install(self):
         self.install_state(done="installed", latch=True)

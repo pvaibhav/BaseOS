@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build/tools'))
 import audio_module as audio
 
 
@@ -93,11 +93,11 @@ class AudioModuleTests(unittest.TestCase):
                                      return_value={'printk': 123, 'module_layout': 456})]:
             context.start()
             self.addCleanup(context.stop)
-        self.vendor = {'vendor.ko': vendor}
+        self.contract = audio.vendor_contract(self.kernel, {'vendor.ko': vendor})
         self.blob = module_blob()
         for name in audio.MODULES:
             (self.output / f'module/{name}.ko').write_bytes(self.blob)
-        (self.output / 'expected.json').write_text(json.dumps({'stamp': audio.stamp('test')}))
+        (self.output / 'expected.json').write_text(json.dumps({'stamp': audio.stamp(self.kernel, self.config)}))
         silence = contextlib.redirect_stdout(io.StringIO())
         silence.__enter__()
         self.addCleanup(silence.__exit__, None, None, None)
@@ -127,19 +127,19 @@ class AudioModuleTests(unittest.TestCase):
 
     def test_wrong_vermagic_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'vermagic differs'):
-            audio.validate_module(module_blob(vermagic='wrong'), self.kernel, self.vendor)
+            audio.validate_module(module_blob(vermagic='wrong'), self.contract)
 
     def test_wrong_crc_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'symbol versions differ'):
-            audio.validate_module(module_blob(crc=999), self.kernel, self.vendor)
+            audio.validate_module(module_blob(crc=999), self.contract)
 
     def test_missing_import_version_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'unversioned imports: printk'):
-            audio.validate_module(module_blob(include_version=False), self.kernel, self.vendor)
+            audio.validate_module(module_blob(include_version=False), self.contract)
 
     def test_wrong_module_layout_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'struct module differs'):
-            audio.validate_module(module_blob(module_size=760), self.kernel, self.vendor)
+            audio.validate_module(module_blob(module_size=760), self.contract)
 
     def test_corrupt_code_is_a_cache_miss(self):
         for name in audio.MODULES:
@@ -179,7 +179,7 @@ class AudioModuleTests(unittest.TestCase):
     def test_tampered_cached_abi_metadata_cannot_authorize_bad_module(self):
         # A forged expected.json/exports.json cannot override the actual kernel.
         (self.output / 'expected.json').write_text(json.dumps(
-            {'stamp': audio.stamp('test'), 'vermagic': 'wrong', 'module_size': 760}))
+            {'stamp': audio.stamp(self.kernel, self.config), 'vermagic': 'wrong', 'module_size': 760}))
         (self.output / 'exports.json').write_text(json.dumps({'printk': 999}))
         (self.output / 'module/h700_speaker_amp.ko').write_bytes(module_blob(crc=999))
         with self.assertRaisesRegex(ValueError, 'symbol versions differ'):
@@ -191,13 +191,19 @@ class AudioModuleTests(unittest.TestCase):
         bad = module_blob(vermagic='wrong')
         (self.output / 'h700_speaker_amp.ko').write_bytes(bad)
         record = json.loads((self.output / '.artifact.json').read_text())
-        record['sha256'] = audio.digest(bad)
+        record['sha256'] = record['modules']['h700_speaker_amp'] = audio.digest(bad)
         (self.output / '.artifact.json').write_text(json.dumps(record))
         self.assertFalse(audio.current('test', self.output))
 
+    def test_changed_module_inputs_rejected_after_compilation(self):
+        (self.panel_refresh / 'changed.h').write_text('changed implementation')
+        with self.assertRaisesRegex(ValueError, 'inputs changed during compilation'):
+            audio.verify('test', self.output)
+        self.assertFalse((self.output / '.artifact.json').exists())
+
     def test_changed_sources_are_a_cache_miss(self):
         for folder in (self.source, self.late_usb, self.rumble_pwm):
-            (self.output / 'expected.json').write_text(json.dumps({'stamp': audio.stamp('test')}))
+            (self.output / 'expected.json').write_text(json.dumps({'stamp': audio.stamp(self.kernel, self.config)}))
             audio.verify('test', self.output)
             (folder / 'changed.c').write_text('changed implementation')
             self.assertFalse(audio.current('test', self.output))

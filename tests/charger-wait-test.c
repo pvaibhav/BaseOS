@@ -6,7 +6,7 @@
 static int display_ioctl(int fd, unsigned long request, ...);
 #define ioctl display_ioctl
 #define main charger_wait_main
-#include "../src/charger-wait.c"
+#include "../rootfs/src/charger-wait.c"
 #undef main
 #undef ioctl
 

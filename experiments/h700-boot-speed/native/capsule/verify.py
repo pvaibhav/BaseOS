@@ -40,25 +40,50 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
  m.mem_write(0x20028,bytes([media]))
  if mutation:mutation(m,syms)
  outer_dram=bytes(m.mem_read(0x20038,128))
- md=capstone.Cs(capstone.CS_ARCH_ARM,capstone.CS_MODE_ARM);barriers=[];priv=[]
+ md=capstone.Cs(capstone.CS_ARCH_ARM,capstone.CS_MODE_ARM);barriers=[];priv=[];mcr_ops={}
  marks=symbols((B/'capsule.elf').read_bytes(),mapping=True)
  code_word=lambda ad:[k for v,k in marks if v<=ad][-1:]==['a']
  for ad in [ad for ad in range(syms['entry'],syms['copy_end'],4) if code_word(ad)]:
-  ins=next(md.disasm(bytes(m.mem_read(ad,4)),ad),None)
+  raw_w=bytes(m.mem_read(ad,4));ins=next(md.disasm(raw_w,ad),None)
   if ins and ins.mnemonic in ['dsb','isb']:barriers.append(ad)
-  if ins and ins.mnemonic in ['mcr','mcrr','smc','hvc']:raise AssertionError('forbidden architectural write/transition in outer')
+  if ins and ins.mnemonic in ['mcrr','smc','hvc']:raise AssertionError('forbidden architectural write/transition in outer')
+  if ins and ins.mnemonic=='mcr':
+   # Only allow temporary I-cache enable (SCTLR.I), exact SCTLR restore, and ICIALLU.
+   if raw_w==bytes.fromhex('103f01ee'):mcr_ops[ad]=('sctlr-icache-on',a.UC_ARM_REG_R3)
+   elif raw_w==bytes.fromhex('101f01ee'):mcr_ops[ad]=('sctlr-restore',a.UC_ARM_REG_R1)
+   elif raw_w==bytes.fromhex('151f07ee'):mcr_ops[ad]=('iciallu-exit',a.UC_ARM_REG_R1)
+   elif raw_w==bytes.fromhex('153f07ee'):mcr_ops[ad]=('iciallu-r3',a.UC_ARM_REG_R3)
+   else:raise AssertionError(('forbidden mcr in outer',hex(ad),raw_w.hex(),ins.op_str))
  barriers += [0x50000 + pc - syms['copy_start'] for pc in barriers if syms['copy_start'] <= pc < syms['copy_end']]
+ for pc,op in list(mcr_ops.items()):
+  if syms['copy_start'] <= pc < syms['copy_end']:mcr_ops[0x50000 + pc - syms['copy_start']]=op
  state=dict(name=name,variant=variant,outcome=None,events=[],write_ranges={},initial_pair=list(map(hex,pair)),media_byte=media,min_stack=0x57000,privileged=[],fault=fault)
+ sctlr_live=[sctlr];iciallu_done=[False];pre_enable_iciallu=[False];stub_iciallu=[False];stub_dirty=[False]
  copied=[False];counts={};drops={};faults=set((fault or '').split('+'));allowed_writes={COOKIE,MARKER,CFG,MODE,CTRL} if variant=='protocol' else set()
  stub_size=syms['copy_end']-syms['copy_start']
  def event(kind,pc,address=None,value=None):
   state['events'].append(dict(kind=kind,pc=hex(pc),**({'address':hex(address),'value':hex(value)} if address is not None else {})))
  def code(mc,pc,size,data):
   if pc==syms['refuse']:state['outcome']='refused';mc.emu_stop();return
-  if pc==0x50000:copied[0]=True
+  if pc==0x50000:
+   assert stub_iciallu[0] and not stub_dirty[0],('branched to 0x50000 without ICIALLU after stub copy',stub_iciallu[0],stub_dirty[0])
+   copied[0]=True
   if pc==0x20000 and copied[0]:state['outcome']='inner-entry';mc.emu_stop();return
   if pc==syms['entry']+20:
    assert bytes(mc.mem_read(pc,4))==bytes.fromhex('101f11ee');mc.reg_write(a.UC_ARM_REG_R1,sctlr);mc.reg_write(a.UC_ARM_REG_PC,pc+4);state['privileged'].append(dict(pc=hex(pc),op='read-SCTLR',value=hex(sctlr)))
+  elif pc in mcr_ops:
+   op,reg=mcr_ops[pc];val=mc.reg_read(reg)
+   if op=='sctlr-icache-on':
+    assert pre_enable_iciallu[0],'enabled I-cache without prior ICIALLU'
+    assert val==(sctlr|0x1000),(hex(val),hex(sctlr));sctlr_live[0]=val;iciallu_done[0]=False
+   elif op=='sctlr-restore':assert val==sctlr,(hex(val),hex(sctlr));sctlr_live[0]=val;iciallu_done[0]=False
+   elif op=='iciallu-r3':
+    assert val==0
+    if sctlr_live[0]==sctlr:pre_enable_iciallu[0]=True
+    elif stub_dirty[0]:stub_iciallu[0]=True;stub_dirty[0]=False
+   elif op=='iciallu-exit':assert val==0 and sctlr_live[0]==sctlr;iciallu_done[0]=True
+   state['privileged'].append(dict(pc=hex(pc),op=op,value=hex(val)))
+   mc.reg_write(a.UC_ARM_REG_PC,pc+4)
   elif pc in barriers:event('barrier',pc)
  def read(mc,access,at,size,value,data):
   if not (RTC<=at<RTC+0x1000 or WDT<=at<WDT+0x1000):return
@@ -75,7 +100,7 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
    return
   if syms['saved_context']<=at and at+size<=syms['saved_context']+72:region='entry-context'
   elif 0x56000<=at and at+size<=0x57000:region='private-stack';state['min_stack']=min(state['min_stack'],at)
-  elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub'
+  elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub';stub_dirty[0]=True;stub_iciallu[0]=False
   elif 0x52000<=at and at+size<=0x52048:region='copy-context'
   elif copied[0] and 0x20000<=at and at+size<=0x30000:region='selected-output'
   elif route=='resume' and not copied[0] and 0x21038<=at and at+size<=0x210b8:region='wake-dram-block'
@@ -83,7 +108,7 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
   lo,hi=state['write_ranges'].get(region,(at,at+size));state['write_ranges'][region]=(min(lo,at),max(hi,at+size))
  def invalid(mc,access,at,size,value,data):raise AssertionError(('unmapped access',hex(at),hex(mc.reg_read(a.UC_ARM_REG_PC)),name))
  handles=[]
- for pc in set([0x20000,0x50000,syms['refuse'],syms['entry']+20]+barriers):handles.append(m.hook_add(u.UC_HOOK_CODE,code,begin=pc,end=pc))
+ for pc in set([0x20000,0x50000,syms['refuse'],syms['entry']+20]+barriers+list(mcr_ops)):handles.append(m.hook_add(u.UC_HOOK_CODE,code,begin=pc,end=pc))
  handles.extend([m.hook_add(u.UC_HOOK_MEM_WRITE,write),m.hook_add(u.UC_HOOK_MEM_READ,read,begin=RTC,end=RTC+0xfff),m.hook_add(u.UC_HOOK_MEM_READ,read,begin=WDT,end=WDT+0xfff),m.hook_add(u.UC_HOOK_MEM_INVALID,invalid)])
  m._raw_handles=handles;started=time.monotonic();m.emu_start(0x20000,0,count=20000000);state['elapsed_seconds']=time.monotonic()-started
  assert state['outcome'],(name,hex(m.reg_read(a.UC_ARM_REG_PC)))
@@ -98,7 +123,8 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
   assert [m.reg_read(r) for r in REGS]==initial,('registers changed',name)
   assert m.reg_read(a.UC_ARM_REG_CPSR)==cpsr,('CPSR changed',name)
   assert struct.unpack('<I',m.mem_read(0x52040,4))[0]==sctlr
-  state.update(selected=selected,output_sha256=sha(wanted),all_output_bytes_exact_except_explicit_media_transfer=True,r0_r14_and_cpsr_exact=True,original_sp_restored_verbatim=True,sctlr_unchanged_no_mcr=True,mvbar_scr_untouched_no_reads_or_writes=True)
+  assert sctlr_live[0]==sctlr and iciallu_done[0],('SCTLR/ICIALLU not cleanly restored',hex(sctlr_live[0]),iciallu_done[0])
+  state.update(selected=selected,output_sha256=sha(wanted),all_output_bytes_exact_except_explicit_media_transfer=True,r0_r14_and_cpsr_exact=True,original_sp_restored_verbatim=True,sctlr_restored_and_icache_invalidated=True,mvbar_scr_untouched_no_reads_or_writes=True)
   if selected=='native' and variant=='protocol':assert get(COOKIE)==manifest['generation_cookie'] and get(MARKER)==0x42535031 and get(CFG)==1 and get(MODE)&0xf1==0xb1
  else:assert not copied[0],name
  state['write_ranges']={n:list(map(hex,r)) for n,r in state['write_ranges'].items()};state['passed']=True
@@ -134,9 +160,12 @@ def main():
    row,*_=run(variant,f'{variant}-cache-refusal-{bit}',sctlr=0x30c50030|bit);assert row['outcome']=='refused' and not row['mmio_writes'];cases.append(row)
   row,*_=run(variant,variant+'-mode-refusal',mode=0x1f);assert row['outcome']=='refused';cases.append(row)
   row,*_=run(variant,variant+'-endian-refusal',mode=0x213);assert row['outcome']=='refused';cases.append(row)
-  mutations=[('outer-length',lambda m,s:m.mem_write(0x20010,struct.pack('<I',0x1ffff)),'refused'),('outer-magic',lambda m,s:m.mem_write(0x20004,b'x'),'refused'),('stock-integrity',lambda m,s:m.mem_write(0x22000,bytes([m.mem_read(0x22000,1)[0]^1])),'refused'),('native-integrity',lambda m,s:m.mem_write(0x32000,bytes([m.mem_read(0x32000,1)[0]^1])),'stock')]
+  mutations=[('outer-length',lambda m,s:m.mem_write(0x20010,struct.pack('<I',0x1ffff)),'refused'),('outer-magic',lambda m,s:m.mem_write(0x20004,b'x'),'refused'),('native-integrity',lambda m,s:m.mem_write(0x32000,bytes([m.mem_read(0x32000,1)[0]^1])),'stock'),('both-integrity',lambda m,s:(m.mem_write(0x22000,bytes([m.mem_read(0x22000,1)[0]^1])),m.mem_write(0x32000,bytes([m.mem_read(0x32000,1)[0]^1]))),'refused')]
   for name,mut,expected in mutations:
    row,*_=run(variant,variant+'-'+name,mutation=mut);assert row['outcome']=='refused' if expected=='refused' else row['selected']==expected;assert not row['mmio_writes'];cases.append(row)
+  for sroute,spair in [('resume',(0,0)),('latched',(0,0x42535031))]:
+   row,*_=run(variant,f'{variant}-stock-integrity-{sroute}',route=sroute,pair=spair,mutation=lambda m,s:m.mem_write(0x22000,bytes([m.mem_read(0x22000,1)[0]^1])))
+   assert row['outcome']=='refused' and not row['mmio_writes'];cases.append(row)
  for fault in ['drop-config','drop-mode','drop-cookie','drop-marker','pair-race']:
   row,*_=run('protocol',fault,fault=fault);assert row['selected']=='stock' and int(row['final_watchdog'][hex(MODE)],16)&1==0;cases.append(row)
  row,*_=run('protocol','preexisting-watchdog',initial_wdt=0xb1);assert row['selected']=='stock' and not row['mmio_writes'];cases.append(row)

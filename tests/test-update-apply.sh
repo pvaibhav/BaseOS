@@ -8,15 +8,15 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$HERE":/repo:ro \
-  -v "$HERE/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
-  -v "$HERE/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
-  alpine:3.20 sh -euc '
-  apk add -q python3 e2fsprogs-extra
+  -v "$HERE/rootfs/overlay/usr/sbin/baseos-update":/baseos-update-source:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  "$container_image" sh -euc '
   python3 /repo/tests/test-mkupdate.py
   # Docker masks sys/firmware. Rebind only the FDT file literal in this private
   # CLI copy; production source and all update logic remain unchanged.
@@ -211,7 +211,7 @@ EOF
   if baseos-update apply; then echo "FAIL: corrupt image accepted" >&2; exit 1; fi
   no_flip "hash mismatch"
   test -f /mnt/sdcard/baseos-rg40xxv-1.0.1.bosupd
-  grep -q "UPDATE FAILED" /tmp/splash.log || { echo "FAIL: no failure pill" >&2; exit 1; }
+  grep -q "UPDATE FAILED: SEE BASEOS-BOOT.LOG" /tmp/splash.log || { echo "FAIL: no failure pill" >&2; exit 1; }
   echo "ok: written but never committed"
 
   echo "== a card with no A/B layout is left alone =="

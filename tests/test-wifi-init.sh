@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-. "$HERE/tools/docker-platform.sh"
+. "$HERE/build/tools/docker-platform.sh"
+container_image="$(baseos_image regression)"
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE:/repo:ro" alpine:3.20 sh -euc '
-  apk add -q python3 busybox-static
+  -v "$HERE:/repo:ro" "$container_image" sh -euc '
   python3 /repo/tests/wifi-init.py
 '

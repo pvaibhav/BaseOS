@@ -1,86 +1,136 @@
 #!/bin/sh
-# rcS's real root-filesystem block, run on files and command stubs: what a boot
-# leaves read-only while still repairing recorded ext4 errors before leaving / ro,
-# and what a legacy writable root leaves alone. Compatible with BusyBox ash.
+# Exercise baseos-init's root-filesystem check in a disposable chroot:
+# a writable root is left alone, a clean ro root does zero work, recorded ext4
+# errors run e2fsck -y and log the exit status while keeping / ro, and missing
+# e2fsck/counter is harmless.
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-RCS="$HERE/overlay/etc/init.d/rcS"
-TMP="$(mktemp -d)"
-trap 'chmod -R u+w "$TMP" 2>/dev/null || :; rm -rf "$TMP"' EXIT HUP INT TERM
-mkdir -p "$TMP/bin"
-export ROOT_TEST_TMP="$TMP"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
+
+container_image="$(baseos_image regression)"
+docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+  -v "$HERE":/repo:ro "$container_image" sh -eu <<'TEST'
+gcc -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /repo/rootfs/src/baseos-init.c
+! grep -q 'remount,rw' /repo/rootfs/src/baseos-init.c /repo/rootfs/src/init/*.h \
+	|| { echo "FAIL: baseos-init remounts root rw" >&2; exit 1; }
+
 fail() { echo "FAIL: $*" >&2; exit 1; }
-
-awk '/^# Root filesystem\. The vendor initramfs/{copy=1} /^# \/usr\/lib\. A composed image/{copy=0} copy' "$RCS" \
-	| sed -e "s|/proc/mounts|$TMP/mounts|g" \
-		-e "s|/sys/fs/ext4/mmcblk0p5/errors_count|$TMP/errors_count|g" \
-		-e "s|/usr/sbin/e2fsck|$TMP/bin/e2fsck|g" \
-		-e "s|/bin/mount |$TMP/bin/mount |g" \
-		-e "s|/dev/kmsg|$TMP/kmsg|g" > "$TMP/root-block"
-grep -q 'errors_count' "$TMP/root-block" || fail "rcS root block not found"
-! grep -q 'remount,rw' "$TMP/root-block" || fail "rcS root block still remounts root rw"
-
-cat > "$TMP/bin/mount" <<'EOF'
-#!/bin/sh
-printf 'mount %s\n' "$*" >> "$ROOT_TEST_TMP/events"
-EOF
-chmod 755 "$TMP/bin/mount"
+setup_chroot() {
+	rm -rf /tmp/ch
+	mkdir -p /tmp/ch/bin /tmp/ch/usr/sbin /tmp/ch/proc/sys/kernel/random /tmp/ch/sys/fs/ext4/mmcblk0p5 \
+		/tmp/ch/sys/class/power_supply/axp2202-battery /tmp/ch/dev /tmp/ch/run /tmp/ch/tmp /tmp/ch/var /tmp/ch/data /tmp/ch/mnt
+	cp /bin/busybox.static /tmp/ch/bin/busybox
+	ln -s /bin/busybox /tmp/ch/bin/sh
+	cp /tmp/baseos-init /tmp/ch/usr/sbin/baseos-init
+	printf '0\n' > /tmp/ch/sys/class/power_supply/axp2202-battery/boot_mode
+	printf '1.00 0\n' > /tmp/ch/proc/uptime
+	printf '11111111-2222-3333-4444-555555555555\n' > /tmp/ch/proc/sys/kernel/random/uuid
+	printf 'test-boot\n' > /tmp/ch/proc/sys/kernel/random/boot_id
+	: > /tmp/ch/dev/null
+	: > /tmp/ch/dev/urandom
+}
 fsck_stub() {
-	printf '#!/bin/sh\nprintf "e2fsck %%s\\n" "$*" >> "$ROOT_TEST_TMP/events"\nexit %s\n' "$1" > "$TMP/bin/e2fsck"
-	chmod 755 "$TMP/bin/e2fsck"
+	printf '#!/bin/sh\nprintf "e2fsck %%s\\n" "$*" >> /run/events\nexit %s\n' "$1" > /tmp/ch/usr/sbin/e2fsck
+	chmod 755 /tmp/ch/usr/sbin/e2fsck
 }
 run() {
-	rm -f "$TMP/events" "$TMP/kmsg"
-	: > "$TMP/events"
-	sh "$TMP/root-block"
-}
-kernel_root() {
-	printf 'rootfs / rootfs rw 0 0\n/dev/root / ext4 ro,relatime,data=ordered 0 0\nproc /proc proc rw 0 0\n' > "$TMP/mounts"
+	: > /tmp/ch/run/events
+	: > /tmp/ch/dev/kmsg
+	chroot /tmp/ch /usr/sbin/baseos-init sysinit
 }
 
 # A root already mounted writable is left alone.
-printf 'rootfs / rootfs rw 0 0\n/dev/mmcblk0p5 / ext4 rw,noatime,nodiratime,nobarrier,noauto_da_alloc,data=ordered 0 0\n' > "$TMP/mounts"
-echo 0 > "$TMP/errors_count"
+setup_chroot
+printf 'rootfs / rootfs rw 0 0\n/dev/mmcblk0p5 / ext4 rw,noatime,data=ordered 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
+echo 3 > /tmp/ch/sys/fs/ext4/mmcblk0p5/errors_count
 fsck_stub 0
 run
-[ ! -s "$TMP/events" ] || fail "writable root was touched: $(cat "$TMP/events")"
-[ ! -e "$TMP/kmsg" ] || fail "writable root logged a message"
+[ ! -s /tmp/ch/run/events ] || fail "writable root was touched: $(cat /tmp/ch/run/events)"
+[ ! -s /tmp/ch/dev/kmsg ] || fail "writable root logged a message"
 echo 'ok: a root the initramfs already mounted writable is left alone'
 
 # Kernel-mounted, clean: stays read-only with no e2fsck or remount.
-kernel_root
+printf 'rootfs / rootfs rw 0 0\n/dev/root / ext4 ro,relatime,data=ordered 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
+echo 0 > /tmp/ch/sys/fs/ext4/mmcblk0p5/errors_count
 run
-[ ! -s "$TMP/events" ] || fail "clean ro root ran unexpected commands: $(cat "$TMP/events")"
-[ ! -e "$TMP/kmsg" ] || fail "clean ro boot logged a message"
+[ ! -s /tmp/ch/run/events ] || fail "clean ro root ran unexpected commands: $(cat /tmp/ch/run/events)"
+[ ! -s /tmp/ch/dev/kmsg ] || fail "clean ro boot logged a message"
 echo 'ok: a clean kernel-mounted root stays read-only with zero work'
 
 # Recorded errors: check and log, still staying read-only.
-echo 3 > "$TMP/errors_count"
+echo 3 > /tmp/ch/sys/fs/ext4/mmcblk0p5/errors_count
 run
-[ "$(cat "$TMP/events")" = 'e2fsck -y /dev/mmcblk0p5' ] || fail "flagged root: $(cat "$TMP/events")"
-grep -q 'had 3 recorded errors; e2fsck exit 0' "$TMP/kmsg" || fail "check not reported"
+[ "$(cat /tmp/ch/run/events)" = 'e2fsck -y /dev/mmcblk0p5' ] || fail "flagged root: $(cat /tmp/ch/run/events)"
+grep -q 'had 3 recorded errors; e2fsck exit 0' /tmp/ch/dev/kmsg || fail "check not reported"
 for status in 1 3 4 8; do
 	fsck_stub "$status"
 	run
-	[ "$(cat "$TMP/events")" = 'e2fsck -y /dev/mmcblk0p5' ] || fail "exit $status: $(cat "$TMP/events")"
-	grep -q "e2fsck exit $status" "$TMP/kmsg" || fail "exit $status not reported"
+	[ "$(cat /tmp/ch/run/events)" = 'e2fsck -y /dev/mmcblk0p5' ] || fail "exit $status: $(cat /tmp/ch/run/events)"
+	grep -q "e2fsck exit $status" /tmp/ch/dev/kmsg || fail "exit $status not reported"
 done
 echo 'ok: recorded errors run e2fsck, log exit status, and leave root read-only'
 
 # Missing checker or unreadable counter does not fail.
-rm "$TMP/bin/e2fsck"
+rm /tmp/ch/usr/sbin/e2fsck
 run
-[ ! -s "$TMP/events" ] || fail "missing checker ran commands: $(cat "$TMP/events")"
+[ ! -s /tmp/ch/run/events ] || fail "missing checker ran commands: $(cat /tmp/ch/run/events)"
 fsck_stub 1
-rm "$TMP/errors_count"
+rm /tmp/ch/sys/fs/ext4/mmcblk0p5/errors_count
 run
-[ ! -s "$TMP/events" ] || fail "missing counter ran commands: $(cat "$TMP/events")"
+[ ! -s /tmp/ch/run/events ] || fail "missing counter ran commands: $(cat /tmp/ch/run/events)"
 echo 'ok: missing checker or error counter leaves ro root cleanly intact'
+
+# The vendor exFAT driver takes FAT32 cards too and loses files on them, so such a
+# card must never reach it, not even after the FAT driver has refused it. Files
+# stand in for the cards here; every mount is refused and written down.
+cat > /tmp/cards.c <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#undef S_ISBLK
+#define S_ISBLK(mode) S_ISREG(mode)
+static int refuse(const char *dev, const char *dir, const char *type, unsigned long flags, const void *opts)
+{
+	(void)flags; (void)opts;
+	if (strcmp(dir, "/mnt/sdcard") == 0) {
+		FILE *events = fopen("/run/events", "a");
+		fprintf(events, "%s %s\n", dev, type);
+		fclose(events);
+	}
+	return -1;
+}
+#define mount refuse
+#include "/repo/rootfs/src/baseos-init.c"
+C
+gcc -D_GNU_SOURCE= -static -Os -Wall -Wextra -Werror -o /tmp/baseos-init /tmp/cards.c
+{ printf '\353X\220mkdosfs\0\0\002\040'; head -c 498 /dev/zero; } > /tmp/fat32
+{ printf '\353X\220EXFAT   \0\002\040'; head -c 498 /dev/zero; } > /tmp/fat32-named-exfat
+{ printf '\353v\220EXFAT   '; head -c 501 /dev/zero; } > /tmp/exfat
+for slot in mmcblk0p7 mmcblk1p1; do
+	for format in fat32 fat32-named-exfat exfat; do
+		setup_chroot
+		printf 'rootfs / rootfs rw 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
+		cp "/tmp/$format" "/tmp/ch/dev/$slot"
+		run
+		tried="$(sort -u /tmp/ch/run/events | tr '\n' ' ')"
+		case "${format%%-*} $tried" in
+			"fat32 /dev/$slot vfat "|"exfat "*"/dev/$slot exfat "*) ;;
+			*) fail "$format card in $slot: tried $tried" ;;
+		esac
+	done
+done
+echo 'ok: FAT32 cards never reach the exFAT driver, exFAT cards do'
+TEST
 
 # Read-only root must pre-create /mnt/boot so tools like NextUI Bootlogo.pak
 # can run `mkdir -p /mnt/boot/` and mount /dev/mmcblk0p2 without writing to /.
-awk '/## 1\. FHS skeleton/{copy=1; next} /## 2\. BusyBox/{copy=0} copy' "$HERE/build-rootfs.sh" > "$TMP/fhs-skeleton"
+TMP="$(mktemp -d)"
+trap 'chmod -R u+w "$TMP" 2>/dev/null || :; rm -rf "$TMP"' EXIT HUP INT TERM
+fail() { echo "FAIL: $*" >&2; exit 1; }
+awk '/## 1\. FHS skeleton/{copy=1; next} /## 2\. BusyBox/{copy=0} copy' "$HERE/build/scripts/build-rootfs.sh" > "$TMP/fhs-skeleton"
 grep -q 'mkdir -p' "$TMP/fhs-skeleton" || fail "build-rootfs.sh FHS skeleton block not found"
 R="$TMP/rootfs"
 mkdir -p "$R"

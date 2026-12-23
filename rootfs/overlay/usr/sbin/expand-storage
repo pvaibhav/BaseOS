@@ -1,0 +1,57 @@
+#!/bin/sh
+# First-boot expand-to-fill for the boot card's FAT data partition (p7).
+#
+# BaseOS ships p7 small and empty and carries NO frontend payload — it is a
+# standalone OS, not tied to any one frontend. On first boot it grows p7's GPT
+# entry to fill the whole card and gives it a fresh, empty FAT32; the user then
+# copies their frontend (NextUI or a custom one) onto the card. In-place FAT
+# growth needs tools we don't ship (fatresize/libparted), so a fresh mkfs at
+# full size is used instead — safe here because the card is empty.
+#
+# Idempotent: once p7 fills the disk it is never reformatted again, so a
+# frontend the user has copied on is never touched.
+
+DISK=/dev/mmcblk0
+CARD=/dev/mmcblk0p7
+. /usr/share/baseos/boot-log.sh
+select_early_boot_log
+README=/usr/share/baseos/card-readme.txt
+
+# baseos-init transfers this early spool to the frontend card after mounting it.
+splash() { [ -x /usr/bin/baseos-splash ] && /usr/bin/baseos-splash --important "$@" 2>/dev/null; }
+
+[ -b "$CARD" ] || { log "no $CARD"; exit 0; }
+[ -x /usr/sbin/gptgrow ] || { log "no gptgrow"; exit 0; }
+
+# Grow p7 to fill the card + live-resize it in the kernel (BLKPG). Idempotent:
+# exit 0 = grew (fresh card), 1 = already fills the disk, 2 = error. Only a
+# freshly-grown partition is (re)formatted, so a card that already fills the
+# disk — i.e. one the user has already set up — is left completely untouched.
+# The usual answer, already full, leaves nothing in the log: it is every boot.
+grow_output=$(/usr/sbin/gptgrow "$DISK" 2>&1)
+grew=$?
+[ "$grew" = 1 ] || [ -z "$grow_output" ] || printf '%s\n' "$grow_output" >> "$LOG" 2>/dev/null
+case "$grew" in
+	0) splash 45 "EXPANDING STORAGE" ;;
+	1) exit 0 ;;
+	*) log "gptgrow failed (exit $grew); leaving p7 untouched"; exit 1 ;;
+esac
+partprobe "$DISK" >> "$LOG" 2>&1 || blockdev --rereadpt "$DISK" >> "$LOG" 2>&1 || true
+
+# Fresh empty FAT32 across the whole (now full-size) partition.
+if ! mkfs.vfat -F 32 -n BASEOS "$CARD" >> "$LOG" 2>&1; then
+	log "mkfs.vfat failed; leaving p7 as-is"
+	exit 1
+fi
+
+# Leave a note so the user knows how to add a frontend.
+dst=/tmp/.cardnew
+mkdir -p "$dst"
+if mount -t vfat -o rw "$CARD" "$dst" 2>/dev/null; then
+	[ -f "$README" ] && cp "$README" "$dst/README.txt"
+	[ -f /usr/share/baseos/baseos.conf ] && cp /usr/share/baseos/baseos.conf "$dst/baseos.conf"
+	sync
+	umount "$dst" 2>/dev/null
+fi
+
+log "storage expanded to fill the card; empty and ready for a frontend"

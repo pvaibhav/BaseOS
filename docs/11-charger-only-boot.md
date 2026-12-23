@@ -6,7 +6,7 @@ network services, storage expansion or update trials.
 
 ## Boot detection
 
-Early in `rcS`, BaseOS reads
+Early in `baseos-init`, BaseOS reads
 `/sys/class/power_supply/axp2202-battery/boot_mode`. Value `1` selects charging;
 `0` continues normal startup. If the value is missing or invalid, the exact
 `bootreason=charger` command-line token selects charging. USB presence alone
@@ -14,7 +14,7 @@ never selects charging mode.
 
 ## Charging and startup
 
-On fast native boots, `rcS` runs `native-health --accept-charger` before
+On fast native boots, `baseos-init` runs `native-health --accept-charger` before
 entering `baseos-charger`, so an intentional charger-only power-off does not
 trigger a watchdog fallback to the stock loader.
 

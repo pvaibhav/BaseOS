@@ -2,7 +2,7 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$HERE/overlay/usr/sbin/usb-gadget-adb"
+SCRIPT="$HERE/rootfs/overlay/usr/sbin/usb-gadget-adb"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 : > "$TMP/mounts-empty"

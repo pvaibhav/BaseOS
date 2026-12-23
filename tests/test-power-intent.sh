@@ -6,8 +6,8 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SBIN="$HERE/overlay/usr/sbin"
-QUIESCE="$HERE/overlay/usr/share/baseos/power-quiesce.sh"
+SBIN="$HERE/rootfs/overlay/usr/sbin"
+QUIESCE="$HERE/rootfs/overlay/usr/share/baseos/power-quiesce.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 

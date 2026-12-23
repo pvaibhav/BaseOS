@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "overlay/usr/sbin/baseos-boot-migrate"
+SCRIPT = REPO / "rootfs/overlay/usr/sbin/baseos-boot-migrate"
 
 # boot0 uses the real layout. The package sits at a sector that is not page
 # aligned and every size is a whole number of sectors but not of pages, so the
@@ -842,7 +842,7 @@ class Migration(unittest.TestCase):
         sector boot0 has since rewritten.
         """
         import sys
-        sys.path.insert(0, str(REPO / "tools"))
+        sys.path.insert(0, str(REPO / "build/tools"))
         import kernel_gzip
         prefix = REPO / "work/rgsp/boot-prefix.img"
         derived = kernel_gzip.derive("rgsp", prefix)

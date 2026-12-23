@@ -20,120 +20,144 @@ Pre-releases are built from `main`.
 
 ## What you need
 
-- A Mac with Docker or OrbStack running (and Xcode Command Line Tools via
-  `xcode-select --install` if `git` and `python3` are not already installed).
-  Standard build steps run inside unprivileged containers, so the Mac needs no
-  sudo and no loop mounts.
-- No vendor firmware. `./fetch-prepared.sh` downloads the prepared inputs for
-  every model as one bundle, instead of a 12 GB vendor image per model. You
-  need a vendor image only to add a model or to move a model to a new vendor
-  release.
+On a Mac, start **Docker Desktop or OrbStack** and check that `docker info`
+works. Any Docker engine that can run Linux containers for the host CPU and
+`linux/arm64` works with the same commands.
 
-Steps that build or run device programs use `linux/arm64` containers, which run
-natively on Apple Silicon and under emulation on Intel Macs. Preparation, image
-assembly, boot logo generation and the QEMU smoke tests use the Mac's own
-architecture, so they are never emulated.
+For development, use Git and Make. On a Mac without them, run
+`xcode-select --install` once to get both. Clone the repository with its
+history and tags so the updater tests can read older releases.
 
-### Extra setup for full release builds (`./build-all.sh`)
+You can also build a release from a source ZIP with just Docker and the
+utilities included with macOS. Use the shell commands under [Building](#building).
+The build records `unknown` when Git or revision metadata is unavailable.
 
-The individual build scripts (`build-tools.sh`, `build-rootfs.sh`,
-`test-boot-qemu.sh`, `build-image.sh`, `build-update.sh`, `build-stockmod.sh`)
-need only Docker or OrbStack, and build images that start through the stock
-bootloader.
+Docker provides Python, the compilers, filesystem tools, QEMU, Unicorn and
+Capstone. You can build and test without Homebrew or a handheld.
 
-`./build-all.sh` also compiles the fast native boot loader for each model. That
-step is not containerized yet, so running `./build-all.sh` currently needs these
-extra pieces on your Mac:
+The first build needs internet access for container images, packages, and
+source archives. The prepared bundle contains the vendor inputs for all
+models. You need a vendor image only to add a model or change its firmware.
 
-1. **`clang` and `ld.lld`** to compile and link the small bare-metal ARM loader
-   and boot capsule (the 128 KiB wrapper at sector 16 holding both the fast and
-   stock first-stage loaders). `clang` comes with Xcode Command Line Tools;
-   `ld.lld` is picked up from a `rustup` toolchain
-   (`~/.rustup/toolchains/.../gcc-ld/ld.lld`).
-2. **`liblz4`** (`brew install lz4`) to compress the kernel image for the fast
-   loader.
-3. **Python 3.12 with `capstone` and `unicorn`** (macOS's default Python 3.9 is
-   too old for the loader scripts, and the build pulls in both packages from
-   `experiments/rgsp-kernel-gzip/requirements.txt`). Install them in a virtual
-   environment and point `BASEOS_NATIVE_PYTHON` at it before running
-   `./build-all.sh`:
+Device programs build in `linux/arm64` containers. They run natively on Apple
+Silicon and under emulation on Intel Macs. Python helpers, image assembly,
+boot logo generation, the bootloader toolchain, and QEMU use the Mac's CPU
+architecture.
 
-   ```sh
-   python3.12 -m venv .venv
-   .venv/bin/python -m pip install -r experiments/rgsp-kernel-gzip/requirements.txt
-   export BASEOS_NATIVE_PYTHON="$PWD/.venv/bin/python"
-   ```
+### Native boot loader builds
 
-4. **U-Boot v2026.10 source archive** at
-   `work/h700-loader/mainline/u-boot-v2026.10.tar.gz`
-   (SHA-256 `f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739`):
+After fetching the inputs, run this command to build just the fast boot files.
 
-   ```sh
-   mkdir -p work/h700-loader/mainline
-   curl -fL https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz \
-     -o work/h700-loader/mainline/u-boot-v2026.10.tar.gz
-   ```
+```sh
+make native TARGET=rg40xxv
+```
 
-5. **A running Docker container named `baseos-h700-mainline`** with the AArch64
-   cross-compiler and build tools for U-Boot's Secondary Program Loader (SPL,
-   the small first-stage loader that initializes memory and loads the next boot
-   stage):
+The script verifies the U-Boot v2026.10 archive in
+`work/h700-loader/mainline/` and downloads it if missing. It builds the
+toolchain image from `bootloader/Dockerfile` on first use. The loader, capsule,
+and U-Boot SPL compile in one disposable container. Find the release files
+in `work/rg40xxv/native-release/release/`. The full build includes this step.
 
-   ```sh
-   docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
-   docker exec baseos-h700-mainline sh -euc '
-     apt-get update -qq
-     apt-get install -y -qq build-essential gcc-aarch64-linux-gnu bison flex bc \
-       python3 python3-dev python3-setuptools swig libssl-dev libgnutls28-dev \
-       uuid-dev device-tree-compiler
-   '
-   ```
+## Repository layout
+
+- `Makefile`: top-level build, prepare, flash, and test commands (`make help`).
+- `devices.json`: hardware profile catalog for all 11 supported H700 handhelds.
+- `bootloader/`: fast native bootloader (`native/`), U-Boot SPL integration (`spl/`), contracts (`contracts/`), shared helpers (`lib/`), and pinned build container (`Dockerfile`).
+- `drivers/`: GPL-2.0 out-of-tree H700 kernel modules (`kernel-modules/h700-*`) and Mesa PanVK / Vulkan-Loader (`vulkan/`).
+- `rootfs/`: MIT device C binaries (`src/`), rootfs overlay (`overlay/`), and device assets (`assets/`).
+- `build/`: build scripts (`scripts/`), shared Docker images (`docker/`), vendor preparation (`prepare/`), flashing and on-device validation (`deploy/`), shared Python/shell helpers (`tools/`), and manifests (`manifest/`).
+- `tests/`: tiered test runner (`run.sh`), unit and regression suites, `integration/`, and `emulation/`.
+- `docs/`, `licenses/`, `experiments/`: current documentation, third-party licenses, and non-production research.
 
 ## Building
 
+From the source directory, fetch the inputs and build one model.
+
 ```sh
-./fetch-prepared.sh
-./build-all.sh
+make fetch TARGET=rg40xxv
+make build TARGET=rg40xxv
 ```
 
-For every model, this produces the two files a release publishes:
+Use `TARGETS="rg40xxv rgsp"` to select several models. Omit both variables
+to fetch or build all models. Without Make, run the same scripts directly
+with the model IDs separated by spaces.
+
+```sh
+./build/prepare/fetch-prepared.sh rg40xxv
+./build/scripts/build-all.sh rg40xxv
+```
+
+Each model produces the two files a release publishes:
 
 ```
 work/<target>/baseos-<target>-<version>.img.zip   flash once
 work/<target>/baseos-<target>-<version>.bosupd    every update after that
 ```
 
-Both scripts accept a list of targets. To work on one model:
+To flash a card, run `make flash TARGET=rg40xxv` to list candidate disks,
+then `make flash TARGET=rg40xxv DISK=diskN` with the correct disk. Docker
+checks the profile. macOS writes the card with `diskutil` and `sudo dd`.
+Flashing erases the selected disk.
+
+`make build` builds the root filesystem, boots it in QEMU through frontend
+startup, builds the fast native boot loader and packages the image and update.
+The first build caches the guest kernel inside the QEMU image. A change to
+`rootfs/src/` rebuilds the local programs while reusing the third-party tools.
+
+The default is two models at a time. Use `make build JOBS=1` to limit memory
+use, or set `JOBS` when calling the script directly. Each model has a log with
+stage timings in `work/<target>/build.log`. Avoid running individual build
+steps in the same checkout while the full build is running.
+
+Each step also runs on its own:
 
 ```sh
-./fetch-prepared.sh rg40xxv
-./build-all.sh rg40xxv
-./flash-card.sh rg40xxv diskN
+make tools
+make rootfs TARGET=rg40xxv
+make native TARGET=rg40xxv
+make image TARGET=rg40xxv
+make update TARGET=rg40xxv
+make test-image TARGET=rg40xxv
 ```
 
-`build-all.sh` builds the root filesystem, runs a QEMU smoke test of it, builds
-the fast native boot loader, assembles the card image and update file, and
-packages them. It rebuilds the shared tools when a required binary is missing,
-or when `build-tools.sh` or a C or header file in `src/` or `tools/` changes.
-
-Each step also runs on its own (without the extra native-loader setup above):
-
-```sh
-./build-tools.sh
-./build-rootfs.sh rg40xxv
-./test-boot-qemu.sh rg40xxv
-./build-image.sh rg40xxv
-./build-update.sh rg40xxv
-```
-
-Running `build-image.sh` without `--native-release` produces an image that boots
+Running `make image` (without `--native-release`) produces an image that boots
 through the stock bootloader. Note that a card already running a fast-loader
 release will reject a `.bosupd` update built without the native loader; use
-`./build-all.sh <target>` to build an update for an existing fast-loader card.
+`make build TARGETS=<target>` to build an update for an existing fast-loader card.
 
 The version number comes from the `VERSION` file at the top of the repository.
-`build-rootfs.sh` writes it, with the output of `git describe`, into
+`build/scripts/build-rootfs.sh` writes it, with the output of `git describe`, into
 `/etc/baseos-release` and `/etc/os-release` on the device.
+
+### Preparing a release
+
+Use a checkout with full Git history and tags. Fetch all models once, then run
+the same release command again after any failure.
+
+```sh
+make fetch
+make release
+```
+
+`make release` runs the unit, Docker, prepared and emulation suites once per
+candidate. Each model must pass QEMU and apply its own update to a scratch
+image. This includes checking the new slot, installed build and both user
+partitions. Hardware validation remains a separate step.
+
+The driver records the revision, version, tag, Docker image IDs, source and
+input hashes in `work/release/<candidate>/inputs.json`. A retry checks the
+recorded test results and hashes both packages before skipping a model.
+Changed build inputs start a new candidate. The driver writes `SHA256SUMS`
+in that directory only after every model passes. To use fewer workers on a
+retry, run `make release JOBS=1`.
+
+For distribution, prepare the release from a clean checkout at the intended
+`v<VERSION>` tag. After pushing that tag and creating a GitHub draft for it,
+run `make upload-draft` with the GitHub CLI authenticated. This command checks
+the local results, tag and remote draft, uploads missing files, replaces
+files with different SHA-256 digests and verifies all expected assets. An
+existing asset without a usable digest stops the upload. Rerun the command
+to retry. Publishing the draft is a separate manual action.
 
 ### Targets
 
@@ -160,79 +184,40 @@ it.
 
 ## Testing
 
-Run the tests that cover the files you changed. These run on the Mac:
+Run `./tests/integration/test-docker-build.sh rg40xxv` to build a release
+with only macOS utilities, the Docker CLI, and its credential helpers on
+`PATH`. The test uses your active Docker context. It reuses local
+caches and replaces the target's release files under `work/` with builds
+that record `unknown` as the Git revision. Run it in a fresh source directory
+to test first-time downloads and keep existing builds intact.
+
+Run `make test` from a fresh checkout. Docker builds the test image on first
+use. The prepared and emulation suites cover every model, so run `make fetch`
+without a target first. The regression suite reads historical updaters from
+Git and needs a full clone with tags.
 
 ```sh
-./test-prepare-stock.sh
-./test-expand-storage.sh
-python3 tests/test-verify-harvest.py
-python3 tests/test-prepared-cache.py
-python3 tests/test-audio-gating.py
-python3 tests/test-rumble-pwm.py
-python3 tests/test-audio-module.py
-python3 tests/test-usb-audio-modules.py
-python3 tests/test-strip-gpu-module.py
-python3 tests/test-mkupdate.py
-python3 tests/test-native-migration.py
-python3 tests/test-baseos-diag.py
-python3 tests/test-licenses.py
-./tests/test-baseos-config.sh
-./tests/test-h700-speaker-amp-load.sh
-./tests/test-baseos-mdns.sh
-./tests/test-baseos-diag.sh
-./tests/test-boot-splash-policy.sh
-./tests/test-frontend-session.sh
-./tests/test-boot-migration.sh
-./tests/test-dram-train.sh
-./tests/test-baseos-udevd.sh
-./tests/test-panel-refresh.sh
-./tests/test-native-health.sh
-./tests/test-old-updaters.sh
-./tests/test-startup-sound.sh
-./tests/test-root-mount.sh
-./tests/test-usr-lib-image.sh
-./tests/test-input-dir-time.sh
-./tests/test-wifi-init.sh
-./tests/test-systemctl-wifi.sh
-./tests/test-poweroff-policy.sh
-./tests/test-axp-off.sh
-./tests/test-splash-rotation.sh
-./tests/test-baseos-ntp.sh
-./tests/test-timedatectl.sh
-./tests/test-rtc-utc-policy.sh
-./tests/test-gpt-slot.sh
-./tests/test-update-apply.sh
-./tests/test-boot-menu-held.sh
-./tests/test-usb-gadget-adb.sh
-./tests/test-usb-storage-mode.sh
-./tests/test-power-intent.sh
+make test                              # unit and policy tests
+make test-docker                       # isolated regression and integration tests
+make test-prepared                     # prepared firmware checks
+make test-all                          # unit + docker + prepared
+make test-emulation                    # Unicorn and Capstone boot tests
+make test-image TARGET=rg40xxv         # QEMU and update roundtrip after make build
 ```
 
-These need the prepared inputs for every model, so run `./fetch-prepared.sh`
-with no targets first:
-
-```sh
-python3 tests/test-kernel-gzip.py
-python3 tests/test-late-usb.py
-python3 tests/test-lib-image.py
-```
-
-These need a build of the target:
-
-```sh
-./test-boot-qemu.sh rg40xxv          # after build-rootfs.sh
-./test-update-roundtrip.sh rg40xxv   # after build-image.sh and build-update.sh
-```
+Without Make, run `./tests/run.sh unit` or choose a tier from
+`./tests/run.sh --help`.
 
 To check a flashed device over Wi-Fi SSH or USB adb:
 
 ```sh
-./validate-on-device.sh rg40xxv DEVICE_IP [ROOT_PASSWORD]
-./validate-on-device.sh rg40xxv adb:DEVICE_SERIAL
+make validate TARGET=rg40xxv DEVICE=DEVICE_IP [PASS=ROOT_PASSWORD]
+make validate TARGET=rg40xxv DEVICE=adb:DEVICE_SERIAL
 ```
 
-Over SSH, turn on Wi-Fi in your frontend's settings first (the root password
-defaults to `root`). Over USB, pass `adb:<serial>` (from `adb devices`). It
+For SSH, install `sshpass` on the Mac and enable Wi-Fi on the device (the root
+password defaults to `root`). For USB, install `adb` and use the serial from
+`adb devices`. You only need the tool for your connection. Validation
 checks the system identity, partition layout and update slots, boot speed,
 hardware, active frontend, developer services and resource use, then prints how
 many checks passed and failed.
@@ -257,9 +242,9 @@ holds the first two. Git holds each target's `source.json`, which records the
 size and SHA-256 of the other two:
 
 ```
-manifest/prepared/<target>.json   each target's source.json
-manifest/prepared/bundle.sha256   SHA-256 of the published bundle
-manifest/prepared/bundle.url      where the bundle is published
+build/manifest/prepared/<target>.json   each target's source.json
+build/manifest/prepared/bundle.sha256   SHA-256 of the published bundle
+build/manifest/prepared/bundle.url      where the bundle is published
 ```
 
 `fetch-prepared.sh` checks the download against `bundle.sha256`.
@@ -318,10 +303,10 @@ vendor `.img`, and only the person doing them needs it, once.
 ```sh
 # First add the model to devices.json: id, model, stockmod_prefix,
 # model_string, bootlogo_width, bootlogo_height, panel_rotation_ccw.
-./prepare-stock.sh rgsp /path/to/RGSP-....img
-./verify-target.sh rgsp
-./cache-pack.sh
-./build-all.sh rgsp && ./validate-on-device.sh rgsp DEVICE_IP
+make prepare TARGET=rgsp IMAGE=/path/to/RGSP-....img
+make verify TARGET=rgsp
+make cache-pack
+make build TARGETS=rgsp && make validate TARGET=rgsp DEVICE=DEVICE_IP
 ```
 
 `stockmod_prefix` matches vendor files named `<MODEL>-...`. Set the optional
@@ -337,11 +322,11 @@ Each target's committed `source.json` pins one vendor firmware. A new Anbernic
 release changes nothing until you take it for that target:
 
 ```sh
-./prepare-stock.sh rg40xxv /path/to/RG40XXV-<new>.img
-git diff manifest/prepared/rg40xxv.json    # exactly what changed
-./verify-target.sh rg40xxv
-./cache-pack.sh
-./build-all.sh rg40xxv && ./validate-on-device.sh rg40xxv DEVICE_IP
+make prepare TARGET=rg40xxv IMAGE=/path/to/RG40XXV-<new>.img
+git diff build/manifest/prepared/rg40xxv.json    # exactly what changed
+make verify TARGET=rg40xxv
+make cache-pack
+make build TARGETS=rg40xxv && make validate TARGET=rg40xxv DEVICE=DEVICE_IP
 ```
 
 Review that diff. It shows every change to the partition geometry, the file
@@ -359,24 +344,25 @@ visible error:
 
 The last check matters most. If a new kernel's exports have changed, the
 harvested modules fail to load, and the device ends up with no GPU or no Wi-Fi
-and nothing else to show why. `tools/kernel_abi.py` reads the export table
+and nothing else to show why. `build/tools/kernel_abi.py` reads the export table
 straight from the vendor `Image`, which comes without a `vmlinux` or
 `Module.symvers`. Its docstring explains how. It can also check one target's
 modules against another target's kernel:
 
 ```sh
-python3 tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
+docker run --rm -v "$PWD":/repo:ro -w /repo python:3.12-slim \
+  python3 -B build/tools/kernel_abi.py check rg34xxsp --modules-from rg40xxv
 ```
 
 To prepare and build from a firmware image in one step, without the bundle:
 
 ```sh
-./build-stockmod.sh /path/to/firmware rg40xxv
+make stockmod FIRMWARE_DIR=/path/to/firmware TARGETS=rg40xxv
 ```
 
 ## Kernel modules
 
-`build-rootfs.sh` runs `build-audio-module.sh <target>`, which compiles BaseOS's
+`build/scripts/build-rootfs.sh` runs `build/scripts/build-h700-modules.sh <target>`, which compiles BaseOS's
 custom kernel modules for the target's exact vendor kernel: `h700_speaker_amp.ko`
 (speaker and headphone pop repair), `h700_rumble_pwm.ko` (smoother software PWM
 rumble), `h700_panel_refresh.ko` (live LCD panel refresh-rate control),
@@ -387,21 +373,21 @@ symbol versions recovered from the vendor kernel. It keeps its own cache, apart
 from `work/tools`, and rebuilds when the module sources, build inputs or
 reviewed profile change.
 
-`src/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
+`drivers/kernel-modules/h700-speaker-amp/profiles.json` holds the exact kernel hashes and private
 symbol offsets for each target. Before updating it for a new firmware, check the
 codec, GPIO and ASoC layouts. A matching release string or exported-symbol CRC
 is not enough on its own. See
 [audio behavior and validation](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair)
 and [rumble](docs/05-runtime-power-network.md#rumble-software-pwm).
 
-`build-rootfs.sh` also runs `build-usb-audio-modules.sh <target>`. For vendor
+`build/scripts/build-rootfs.sh` also runs `build/scripts/build-usb-audio-modules.sh <target>`. For vendor
 kernels without the USB audio driver it builds `snd-usb-audio` and its helper
 modules with the same compiler and kernel source, and checks them against the
 target's recovered symbol versions. Targets with the same vendor configuration
 share one build under `work/usb-audio-build/`. See
 [USB audio](docs/05-runtime-power-network.md#usb-audio).
 
-`build-rootfs.sh` also calls `build-vulkan.sh` to build the PanVK Vulkan driver
+`build/scripts/build-rootfs.sh` also calls `build/scripts/build-vulkan.sh` to build the PanVK Vulkan driver
 and loader once into `work/vulkan/` (reused across all targets). See
 [Vulkan](docs/13-vulkan.md).
 

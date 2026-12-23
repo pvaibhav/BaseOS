@@ -17,7 +17,7 @@ GLES continues to come from the vendor Mali blob. Frontends that do not load
 Because `/` is mounted read-only, `/root/.cache` links to `/data/cache` and
 `frontend-session` and `/etc/profile` default `XDG_CACHE_HOME=/data/cache` and
 `MESA_SHADER_CACHE_MAX_SIZE=32M` so PanVK's shader cache works out of the box
-without filling the 128 MiB `/data` partition. At boot, `rcS` also prunes
+without filling the 128 MiB `/data` partition. At boot, `baseos-init` also prunes
 `/data/cache/*` if `/data` has fewer than 24 MiB free so cache growth can never
 starve update or Bluetooth/SSH state.
 
@@ -26,7 +26,7 @@ starve update or Bluetooth/SSH state.
 PanVK on kbase comes from
 [OursCodeur/mali-panvk](https://github.com/OursCodeur/mali-panvk) (branch
 `rg35xx-g31`, a fork of JimVulkan/mali-panvk), pinned by commit SHA in
-`vulkan/SOURCES`. `vulkan/patches/0001-panvk-vk-khr-display-on-fbdev.patch`
+`drivers/vulkan/SOURCES`. `drivers/vulkan/patches/0001-panvk-vk-khr-display-on-fbdev.patch`
 adds the fbdev display backend:
 
 - `VK_KHR_display` on `/dev/fb0` (`wsi_common_fbdev.c`, meson option
@@ -46,13 +46,13 @@ adds the fbdev display backend:
 
 ## Build
 
-`build-vulkan.sh` builds into `work/vulkan` once for every target and reuses
-the output until `build-vulkan.sh` or a file under `vulkan/` changes. It runs
-in a pinned `linux/arm64` container (`vulkan/Dockerfile`): Ubuntu 24.04 with
+`build/scripts/build-vulkan.sh` builds into `work/vulkan` once for every target and reuses
+the output until `build/scripts/build-vulkan.sh` or a file under `drivers/vulkan/` changes. It runs
+in a pinned `linux/arm64` container (`drivers/vulkan/Dockerfile`): Ubuntu 24.04 with
 LLVM 18 for the host shader precompilers, paired with a Debian 11 arm64 sysroot
 (glibc 2.31, older than the userland's 2.35). Static `libstdc++` from GCC 13
-references two newer glibc symbols that `vulkan/compat.c` supplies with hidden
-visibility inside the driver. `vulkan/build.sh` verifies that neither output
+references two newer glibc symbols that `drivers/vulkan/compat.c` supplies with hidden
+visibility inside the driver. `drivers/vulkan/build.sh` verifies that neither output
 library requires anything newer than `GLIBC_2.31`.
 
 ## Measured on hardware

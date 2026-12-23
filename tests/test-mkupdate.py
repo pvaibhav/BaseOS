@@ -60,7 +60,7 @@ class UpdatePackage(unittest.TestCase):
             handle.write(header)
             handle.write(slot.read_bytes())
         return subprocess.run(
-            [sys.executable, str(ROOT / "tools/mkupdate.py"), str(self.image),
+            [sys.executable, str(ROOT / "build/tools/mkupdate.py"), str(self.image),
              "rg40xxv", "9.1.2", "fixture", str(self.output)],
             capture_output=True, text=True,
         ), slot
@@ -88,6 +88,15 @@ class UpdatePackage(unittest.TestCase):
     def test_legacy_rootfs_stays_legacy_despite_unrelated_generation_bytes(self):
         (self.root / "etc/decoy").write_bytes(GENERATION + b"native-generation=" + GENERATION.hex().encode())
         self.accepted(None)
+
+    def test_unrelated_bytes_cannot_supply_release_identity(self):
+        release = self.root / "etc/baseos-release"
+        original = release.read_text()
+        (self.root / "etc/decoy").write_text(original)
+        for value in ("9.1.2", "fixture", "rg40xxv"):
+            with self.subTest(value=value):
+                release.write_text(original.replace(value, value + "x"))
+                self.refused("in /etc/baseos-release")
 
     def test_native_raw_generation_and_helper_are_read_from_ext4(self):
         self.native()

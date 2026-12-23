@@ -14,7 +14,7 @@ printf '%s\n' "$@" > "$BASEOS_AUDIO_TEST_ARGS"
 exit "${BASEOS_AUDIO_TEST_FAIL:-0}"
 EOF
 chmod +x "$TMP/insmod"
-loader="$HERE/overlay/usr/sbin/h700-speaker-amp-load"
+loader="$HERE/rootfs/overlay/usr/sbin/h700-speaker-amp-load"
 sh "$loader"
 [ ! -e "$TMP/args" ] # No module available: harmless skip.
 touch "$TMP/module.ko"
@@ -41,23 +41,17 @@ export BASEOS_AUDIO_TEST_FAIL=7
 status=0
 sh "$loader" || status=$?
 [ "$status" -eq 7 ]
-# Exercise the rcS handoff: audio attachment must finish before frontends can
-# run, and USB storage maintenance must skip it entirely.
-awk '/^if .*USB_STORAGE_MODE.*h700-speaker-amp-load/ { copying=1 }
-     copying { print }
-     copying && /^fi$/ { exit }' "$HERE/overlay/etc/init.d/rcS" \
-    | sed "s#/usr/sbin/h700-speaker-amp-load#$TMP/boot-loader#g; s#/run/h700-speaker-amp.log#$TMP/boot.log#g" \
-    > "$TMP/boot-audio"
-[ -s "$TMP/boot-audio" ]
-cat > "$TMP/boot-loader" <<'EOF'
-#!/bin/sh
-sleep 0.05
-: > "$BASEOS_AUDIO_TEST_READY"
-EOF
-chmod +x "$TMP/boot-loader"
-export BASEOS_AUDIO_TEST_READY="$TMP/ready"
-# An asynchronous loader would return before the ready marker exists.
-( USB_STORAGE_MODE=0; . "$TMP/boot-audio"; [ -f "$TMP/ready" ] )
-rm "$TMP/ready"
-( USB_STORAGE_MODE=1; . "$TMP/boot-audio"; [ ! -e "$TMP/ready" ] )
+# Verify baseos-init attaches the speaker amp synchronously before frontend
+# handoff on every non-USB boot, and skips it in USB storage mode.
+python3 - "$HERE/rootfs/src/baseos-init.c" <<'PY'
+from pathlib import Path
+import sys
+s = Path(sys.argv[1]).read_text()
+non_usb = s[s.index('if (!usb_storage_mode) {'):s.index('char wifi_s[16], bt_s[16];')]
+assert 'load_module("/lib/modules/h700_speaker_amp.ko", params)' in non_usb
+assert 'headphone_pop_fix=%d' in non_usb
+assert '/run/h700-speaker-amp.log' in non_usb
+assert non_usb.index('resolve_config(conf_path)') < non_usb.index('h700_speaker_amp.ko')
+assert non_usb.index('h700_speaker_amp.ko') < non_usb.index('spawn_system_cleanup(')
+PY
 echo 'h700-speaker-amp-load tests passed'

@@ -42,9 +42,9 @@ QEMU smoke test does not prove hardware support on every target.
   build stamp before packaging. See [image build](02-image-build-and-flash.md).
 - `/dev/input` must not have a modification time of zero, or SDL without udev
   finds no gamepad. A kernel that registers its input devices within the first
-  second leaves it at zero, so `rcS` sets it. See
+  second leaves it at zero, so `baseos-init` sets it. See
   [boot files](12-kernel-gzip.md#a-side-effect-on-devinput).
-- HDMI switching needs the `debugfs` display interface, which `rcS` mounts.
+- HDMI switching needs the `debugfs` display interface, which `baseos-init` mounts.
   See [rootfs and init](01-rootfs-and-init.md).
 - Framebuffer draws must finish before frontend handoff. Panel rotation comes
   from the device profile. See [boot splash](04-boot-splash.md).

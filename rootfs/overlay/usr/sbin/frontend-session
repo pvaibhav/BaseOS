@@ -1,0 +1,309 @@
+#!/bin/sh
+# The frontend session, respawned by busybox init. Replaces the whole stock
+# chain (launcher.service -> launcher.sh -> loadapp.sh -> dmenu_ln -> boot
+# shim). Runs NextUI, Slot, spruceOS or a generic frontend from the card.
+
+# Do not respawn a new frontend while baseos-reboot or baseos-poweroff is
+# quiescing filesystems for shutdown.
+if [ -e "${BASEOS_SHUTDOWN_GUARD:-/run/baseos-shutting-down}" ]; then
+	exec sleep 3600
+fi
+
+# Export release metadata for installers and every frontend entry point.
+if [ -r /etc/baseos-release ]; then
+	set -a
+	. /etc/baseos-release
+	set +a
+fi
+
+# Root is mounted read-only; provide a writable persistent cache location and
+# bound Mesa's shader cache to fit comfortably on the 128 MiB /data partition.
+: "${XDG_CACHE_HOME:=/data/cache}"
+: "${MESA_SHADER_CACHE_MAX_SIZE:=32M}"
+export XDG_CACHE_HOME MESA_SHADER_CACHE_MAX_SIZE
+
+SD=/mnt/sdcard
+. /usr/share/baseos/boot-log.sh
+select_boot_log
+INSTALL_FAILED=0
+CARD_MISSING=0
+
+# One persistent marker is the entire steady-state migration cost: a shell
+# builtin, no spawned helper, firmware reads, hashes or backup checks. A fresh
+# image records its already-optimised state once. Maintenance boots never write
+# disks owned by the USB host. Keep this before update-trial confirmation.
+# The marker is boot-pair-v2: a card that finished the earlier gzip migration
+# (boot-gzip-v1) runs the helper once more to receive the faster pair.
+# The native loader has one marker per generation, named after it.
+boot_steps_done=1
+[ -e /data/boot-pair-v2/complete ] || boot_steps_done=0
+if [ -r /usr/share/baseos/native/generation ]; then
+	read -r native_generation < /usr/share/baseos/native/generation || native_generation=
+	native_done=/data/boot-native-v1/done-$native_generation
+	# A stock start with the chip's latch held: the last fast start did not finish,
+	# for example because power was cut. The helper checks the files again and lets
+	# the next start try once more.
+	if [ ! -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ] \
+		&& grep -q '^installed' "$native_done" 2>/dev/null \
+		&& /usr/sbin/native-health --stock-latch | grep -q held; then
+		rm -f "$native_done"
+	fi
+	[ -e "$native_done" ] || boot_steps_done=0
+fi
+if [ "$boot_steps_done" = 0 ] && [ ! -s /run/usb-storage-device ] \
+	&& [ -x /usr/sbin/baseos-boot-migrate ]; then
+	if ! BASEOS_BOOT_LOG="$LOG" /usr/sbin/baseos-boot-migrate; then
+		# Failure with an unverified restore must not trigger a reboot or trial
+		# confirmation. ADB started by baseos-init stays available for recovery.
+		while :; do sleep 3600; done
+	fi
+fi
+
+# A frontend session starting is what ends a system-update trial: the OS came
+# up far enough to hand off. Keying it here rather than on the frontend exec is
+# deliberate — a card with no frontend is a perfectly healthy OS, and keying it
+# later would make that state look like a failed update and roll back forever.
+# An OS without its dynamic loader is not healthy, whatever is on the card: the
+# /usr/lib image did not mount, and only the rollback can repair that.
+[ -f /data/update/state ] && [ -x /usr/sbin/baseos-update ] && [ -e /lib/ld-linux-aarch64.so.1 ] \
+	&& /usr/sbin/baseos-update confirm 2>/dev/null
+
+# 1.236 -> 1.24: two decimals are plenty for a person reading the log.
+seconds() {
+	sec_whole=${1%%.*} sec_part=
+	[ "$sec_whole" = "$1" ] || sec_part=${1#*.}
+	sec_part=${sec_part}000
+	sec_part=${sec_part%"${sec_part#???}"}
+	sec_cs=$(( (${sec_whole:-0} * 1000 + 1$sec_part - 1000 + 5) / 10 ))
+	printf '%d.%02d' $((sec_cs / 100)) $((sec_cs % 100))
+}
+
+# Which loader started this boot, and a diagnostics block when it is useful:
+# read only, at the lowest priority, once per boot, after the menu is up.
+start_diagnostics() {
+	[ -x /usr/sbin/baseos-diag ] && [ ! -e /run/baseos-diag-boot ] || return 0
+	BASEOS_BOOT_LOG="$LOG" nice -n 19 ionice -c 3 /usr/sbin/baseos-diag --boot \
+		</dev/null >/dev/null 2>&1 &
+}
+
+important_splash() {
+	[ -x /usr/bin/baseos-splash ] \
+		&& /usr/bin/baseos-splash --important "$@" 2>/dev/null
+}
+
+# baseos-init has kept the selected device unmounted and handed it to the USB gadget.
+# Never race the host by mounting it or starting a frontend.
+# The host owns the volume until the next reboot; the static message names the
+# critical safety action without adding animation or a resident UI.
+if [ -s /run/usb-storage-device ]; then
+	log "USB storage mode — frontend intentionally stopped"
+	important_splash -1 "STARTING USB STORAGE"
+	storage_wait=0
+	while [ ! -e /run/usb-storage-ready ] \
+		&& [ ! -e /run/usb-storage-failed ] \
+		&& [ "$storage_wait" -lt 30 ]; do
+		sleep 1
+		storage_wait=$((storage_wait + 1))
+	done
+	if [ -e /run/usb-storage-ready ]; then
+		important_splash -1 "USB STORAGE: EJECT BEFORE RESTART"
+	else
+		log "USB storage gadget did not become ready"
+		important_splash -1 "USB STORAGE FAILED: POWER OFF"
+	fi
+	while :; do sleep 3600; done
+fi
+
+# Open a card: device and folder. The vendor exFAT driver loses files on
+# FAT cards, the ones with anything but zeros here (see init/mount.h).
+open_card() {
+	mount -t vfat -o "rw,utf8,noatime,shortname=mixed" "$1" "$2" 2>/dev/null && return
+	cmp -s -n 53 "$1" /dev/zero 11 && mount -t exfat -o rw,noatime "$1" "$2" 2>/dev/null
+}
+
+# The card should already be mounted by baseos-init; retry here covers slow cards
+# and hot re-insertion after an unmount.
+n=0
+while ! mountpoint -q "$SD" 2>/dev/null; do
+	if [ "$n" -ge 15 ]; then
+		log "no card mounted after ${n}s"
+		CARD_MISSING=1
+		break
+	fi
+	for dev in /dev/mmcblk1p1 /dev/mmcblk0p7; do
+		[ -b "$dev" ] && open_card "$dev" "$SD" && break
+	done
+	mountpoint -q "$SD" 2>/dev/null && break
+	sleep 1
+	n=$((n + 1))
+done
+
+# Update flow: same triggers as the old boot shim (02-boot-and-installer.md).
+if mountpoint -q "$SD" 2>/dev/null; then
+	select_boot_log
+	flush_early_boot_log
+	ZIP="$SD/MinUI.zip"
+	LAUNCH="$SD/.system/h700/paks/MinUI.pak/launch.sh"
+	HAVE_PAKZ=0
+	for z in "$SD"/*.pakz; do [ -f "$z" ] && HAVE_PAKZ=1 && break; done
+	if [ -f "$ZIP" ] || [ "$HAVE_PAKZ" = 1 ]; then
+		# NextUI's installer can't draw its own UI on base OS: its show2.elf
+		# needs libSDL2/_image/_ttf, which base OS doesn't ship in /usr/lib (the
+		# stock OS did) and NextUI's own SDL2 isn't extracted yet when it runs.
+		# So paint one static install/update pill and let the (~1 min) work run
+		# under it. Deliberately NOT animated: a background draw loop raced
+		# NextUI's first frame and left the splash stuck over its static menu.
+		if [ -f "$LAUNCH" ]; then
+			important_splash 85 "UPDATING FRONTEND"
+		else
+			important_splash 85 "INSTALLING FRONTEND"
+		fi
+		if [ ! -f "$SD/.tmp_update/h700.sh" ] && [ -f "$ZIP" ]; then
+			log "bootstrapping installer from MinUI.zip"
+			unzip -o "$ZIP" ".tmp_update/*" -d "$SD" >> "$LOG" 2>&1
+			log "bootstrap unzip exited $?"
+		fi
+		if [ -f "$SD/.tmp_update/h700.sh" ]; then
+			log "running installer/updater"
+			if sh "$SD/.tmp_update/h700.sh" >> "$LOG" 2>&1; then
+				log "installer exited 0"
+			else
+				installer_status=$?
+				log "installer exited $installer_status"
+				important_splash -1 "INSTALL FAILED: SEE BASEOS-BOOT.LOG"
+				INSTALL_FAILED=1
+			fi
+		else
+			log "installer missing after bootstrap"
+			important_splash -1 "INSTALL FAILED: SEE BASEOS-BOOT.LOG"
+			INSTALL_FAILED=1
+		fi
+	fi
+fi
+
+LAUNCH=
+FRONTEND=
+LAUNCH_TYPE=script
+# Select Generic, Slot, NextUI, then spruceOS after any pending install/update.
+# Prefer the generic binary over its shell launcher.
+if [ -f "$SD/System/frontend" ]; then
+	LAUNCH="$SD/System/frontend"
+	FRONTEND=generic
+	LAUNCH_TYPE=binary
+elif [ -f "$SD/System/launch_frontend.sh" ]; then
+	LAUNCH="$SD/System/launch_frontend.sh"
+	FRONTEND=generic
+elif [ -f "$SD/System/slot" ]; then
+	LAUNCH="$SD/System/slot"
+	FRONTEND=slot
+	LAUNCH_TYPE=binary
+elif [ -f "$SD/.system/h700/paks/MinUI.pak/launch.sh" ]; then
+	LAUNCH="$SD/.system/h700/paks/MinUI.pak/launch.sh"
+	FRONTEND=nextui
+elif [ -f /mnt/SDCARD/spruce/scripts/runtime.sh ]; then
+	# baseos-init aliases /mnt/SDCARD to the selected card. Spruce uses that path
+	# for its runtime and helpers; invoke the script without needing chmod.
+	LAUNCH=/mnt/SDCARD/spruce/scripts/runtime.sh
+	FRONTEND=spruce
+fi
+if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
+	if [ "$FRONTEND" = slot ]; then
+		export SLOT_ROOT="$SD"
+	fi
+	if [ "$FRONTEND" = slot ] || [ "$FRONTEND" = generic ]; then
+		cd "$SD" || exit 1
+	fi
+	# baseos-init loads mali_kbase in the background; make sure /dev/mali0 exists
+	# before the frontend initializes graphics (near-always already true).
+	m=0
+	while [ ! -e /dev/mali0 ] && [ "$m" -lt 300 ]; do
+		sleep 0.01 2>/dev/null || sleep 1
+		m=$((m + 1))
+	done
+	# A plain name for the log: the pak's name (MinUI for NextUI's MinUI.pak),
+	# else the frontend's own.
+	case "$LAUNCH" in
+		*/*.pak/*) frontend_name=${LAUNCH%.pak/*} frontend_name=${frontend_name##*/} ;;
+		*)
+			case "$FRONTEND" in
+				slot) frontend_name=Slot ;;
+				spruce) frontend_name=spruceOS ;;
+				*) frontend_name="custom frontend" ;;
+			esac ;;
+	esac
+	gpu_wait=
+	[ "$m" -eq 0 ] || gpu_wait=", after $((m / 100)).$(((m / 10) % 10))$((m % 10)) s waiting for the GPU"
+	# Keep the first handoff across respawns and record it in the readable log.
+	if [ ! -s /run/boot-frontend-exec ]; then
+		# boot-clock validates counter access/frequency at the first handoff.
+		# Keep BOOTTIME for the existing marker/budget. The split in the log
+		# uses the unadjusted clock so NTP cannot masquerade as boot work.
+		boot_pre= boot_post= boot_total=
+		if ! { [ -x /usr/sbin/boot-clock ] \
+			&& /usr/sbin/boot-clock > /run/boot-clock-handoff 2>/dev/null \
+			&& read -r boot_uptime boot_pre boot_post boot_total < /run/boot-clock-handoff; }; then
+			boot_pre= boot_post= boot_total=
+			read -r boot_uptime boot_idle < /proc/uptime || boot_uptime=
+		fi
+		[ -z "$boot_uptime" ] || printf '%s\n' "$boot_uptime" > /run/boot-frontend-exec 2>/dev/null || :
+		if [ -n "$boot_total" ]; then
+			log "Startup: $(seconds "$boot_pre") s before Linux, $(seconds "$boot_post") s Linux to menu, $(seconds "$boot_total") s total ($frontend_name$gpu_wait)"
+		elif [ -n "$boot_uptime" ]; then
+			log "Startup: $(seconds "$boot_uptime") s Linux to menu ($frontend_name$gpu_wait)"
+		fi
+		start_diagnostics
+	else
+		# Restore stock panel refresh rate if a prior frontend exited or crashed
+		# while using a custom rate.
+		if [ -w /sys/kernel/baseos_panel/reset ]; then
+			echo 0 > /sys/kernel/baseos_panel/allow_unsafe 2>/dev/null || :
+			echo 1 > /sys/kernel/baseos_panel/reset 2>/dev/null || :
+		fi
+		log "Frontend started again: $frontend_name$gpu_wait"
+	fi
+	if [ "$LAUNCH_TYPE" = binary ]; then
+		# Binaries use the glibc AArch64 runtime. Use the system
+		# loader so a copied binary needs no executable bit or chmod on the
+		# card. Frontend output stays in RAM and is replaced on each launch.
+		exec /lib/ld-linux-aarch64.so.1 "$LAUNCH" > "/tmp/$FRONTEND.log" 2>&1
+	fi
+	if [ "$FRONTEND" = generic ]; then
+		exec /bin/sh "$LAUNCH" > /tmp/generic.log 2>&1
+	fi
+	exec /bin/sh "$LAUNCH"
+fi
+
+# No frontend on the card. BaseOS ships none — the user copies one (e.g.
+# NextUI's MinUI.zip or Slot's extracted System folder) onto the card (see the
+# README.txt expand-storage left on it). Show a clear prompt. init
+# respawns us, so pace the retry; a card changed meanwhile is then used.
+if [ "$INSTALL_FAILED" -eq 1 ]; then
+	log "frontend install failed — waiting to retry"
+else
+	# The card in TF2 goes first, like at the start.
+	dev=/dev/mmcblk0p7
+	[ ! -b /dev/mmcblk1 ] || dev=/dev/mmcblk1p1
+	mkdir -p /run/card
+	if [ "$(mountpoint -n "$SD" 2>/dev/null)" = "$dev $SD" ]; then
+		message="ADD FRONTEND TO SD CARD"
+	elif open_card "$dev" /run/card; then
+		# Changed since it was mounted: let go of the old one and start over.
+		umount /run/card
+		log "using the card that is now in $dev"
+		if ! mountpoint -q "$SD" 2>/dev/null || umount "$SD" 2>/dev/null; then
+			exit 0
+		fi
+		message="PRESS RESET TO CONTINUE"
+	else
+		message="SD CARD CORRUPTED, PLEASE CHECK"
+		case "$(blkid "$dev" 2>/dev/null)" in
+			*'TYPE="vfat"'*|*'TYPE="exfat"'*) ;;
+			*TYPE=*) message="WRONG CARD FORMAT" ;;
+		esac
+	fi
+	log "no frontend to start: $message"
+	important_splash -1 "$message"
+fi
+[ "$CARD_MISSING" -eq 1 ] || start_diagnostics
+sleep 5
+exit 1

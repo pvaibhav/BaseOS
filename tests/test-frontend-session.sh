@@ -5,12 +5,12 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tools/docker-platform.sh
-. "$HERE/tools/docker-platform.sh"
+# shellcheck source=build/tools/docker-platform.sh
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/overlay/usr/sbin/frontend-session":/usr/sbin/frontend-session:ro \
-  -v "$HERE/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/frontend-session":/usr/sbin/frontend-session:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -eu <<'TEST'
 mkdir -p /usr/local/bin /usr/sbin /mnt/sdcard /data
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -23,13 +23,20 @@ EXPANSION_LOG=/data/baseos-boot.log
 cat > /usr/local/bin/mountpoint <<'EOF'
 #!/bin/sh
 echo mountpoint >> /tmp/mountpoint.log
-[ ! -e /tmp/no-card ]
+[ ! -e /tmp/no-card ] || exit 1
+[ "$1" != -n ] || echo "$(cat /tmp/open-card 2>/dev/null || echo /dev/mmcblk0p7) $2"
 EOF
 cat > /usr/local/bin/mount <<'EOF'
 #!/bin/sh
-echo mount >> /tmp/mount.log
-exit 1
+echo "$*" >> /tmp/mount.log
+case "$*" in *' /run/card') [ -e /tmp/tf2-opens ] ;; *) false ;; esac
 EOF
+cat > /usr/local/bin/umount <<'EOF'
+#!/bin/sh
+echo "$*" >> /tmp/umount.log
+[ "$1" != /mnt/sdcard ] || [ ! -e /tmp/card-busy ]
+EOF
+printf '#!/bin/sh\ncat /tmp/blkid 2>/dev/null\n' > /usr/local/bin/blkid
 cat > /usr/local/bin/sleep <<'EOF'
 #!/bin/sh
 echo "$1" >> /tmp/sleep.log
@@ -138,7 +145,7 @@ reset() {
 	rm -rf /mnt/sdcard
 	mkdir -p /mnt/sdcard /data/update
 	: > /data/update/state
-	rm -f /tmp/*.log /tmp/no-card /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
+	rm -f /tmp/*.log /tmp/no-card /tmp/open-card /tmp/tf2-opens /tmp/card-busy /tmp/blkid /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
 		"$EXPANSION_LOG" /tmp/generic-exit \
 		/run/boot-frontend-exec /run/usb-storage-device \
 		/run/usb-storage-ready /run/usb-storage-failed
@@ -347,7 +354,7 @@ run_session
 grep -qx 'installer stdout' "$BOOT_LOG"
 grep -qx 'installer stderr' "$BOOT_LOG"
 grep -q ' installer exited 7$' "$BOOT_LOG"
-[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED' ]
+[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED: SEE BASEOS-BOOT.LOG' ]
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 no_legacy_logs
 echo 'ok: a failing installer keeps stderr and exit status in the shared log'
@@ -449,7 +456,7 @@ run_session
 [ "$status" -eq 1 ]
 [ ! -e /tmp/frontend.log ] && [ ! -e /tmp/generic.log ]
 [ ! -e /run/boot-frontend-exec ]
-grep -qx -- '--important -1 INSERT SD CARD' /tmp/splash.log
+grep -qx -- '--important -1 SD CARD CORRUPTED, PLEASE CHECK' /tmp/splash.log
 echo 'ok: generic frontends do not run without a mounted card'
 
 reset
@@ -467,7 +474,7 @@ reset
 : > /mnt/sdcard/broken.pakz
 run_session
 [ "$status" -eq 1 ]
-[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED' ]
+[ "$(tail -n 1 /tmp/splash.log)" = '--important -1 INSTALL FAILED: SEE BASEOS-BOOT.LOG' ]
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 echo 'ok: an incomplete NextUI installation retains its failure prompt'
 
@@ -478,16 +485,95 @@ echo 'pending expansion diagnostics' > "$EXPANSION_LOG"
 before_card=$(card_snapshot)
 run_session
 [ "$status" -eq 1 ]
-grep -qx -- '--important -1 INSERT SD CARD' /tmp/splash.log
+grep -qx -- '--important -1 SD CARD CORRUPTED, PLEASE CHECK' /tmp/splash.log
 [ ! -e /run/boot-frontend-exec ] && [ ! -e /tmp/frontend.log ]
 [ "$(grep -c '^1$' /tmp/sleep.log)" -eq 15 ]
 [ "$(card_snapshot)" = "$before_card" ]
 [ ! -e "$BOOT_LOG" ]
 [ "$(cat "$EXPANSION_LOG")" = 'pending expansion diagnostics' ]
 grep -q ' no card mounted after 15s$' "$RAM_LOG"
-grep -q ' no card mounted — waiting for insertion$' "$RAM_LOG"
+grep -q ' no frontend to start: SD CARD CORRUPTED, PLEASE CHECK$' "$RAM_LOG"
 no_legacy_logs
 echo 'ok: a missing card uses RAM logging and leaves card files and expansion diagnostics untouched'
+
+# With no frontend to start, the screen says what is wrong with the card. One in
+# TF2 goes first.
+expect() { # MESSAGE
+	run_session
+	[ "$(cat /tmp/splash.log 2>/dev/null)" = "${1:+--important -1 $1}" ] \
+		|| { echo "FAIL: $state: $(cat /tmp/splash.log), not $1" >&2; exit 1; }
+}
+for slot in 1 2; do
+	[ "$slot" = 1 ] || mknod /dev/mmcblk1 b 179 8
+	state="empty card in TF$slot"
+	reset
+	[ "$slot" = 1 ] || echo /dev/mmcblk1p1 > /tmp/open-card
+	expect 'ADD FRONTEND TO SD CARD'
+	for format in ntfs ext4 unknown vfat exfat; do
+		case "$format" in
+			ntfs|ext4) message='WRONG CARD FORMAT' ;;
+			*) message='SD CARD CORRUPTED, PLEASE CHECK' ;;
+		esac
+		for mounted in none tf1; do
+			[ "$slot $mounted" != '1 tf1' ] || continue
+			state="$format card in TF$slot refused, mounted: $mounted"
+			reset
+			[ "$mounted" = tf1 ] || : > /tmp/no-card
+			[ "$format" = unknown ] || echo "/dev/x: LABEL=\"vfat\" TYPE=\"$format\"" > /tmp/blkid
+			expect "$message"
+			[ ! -e /tmp/umount.log ]
+		done
+	done
+done
+echo 'ok: the message says what is wrong with the card'
+
+# A card put into TF2 while the message is up is used without a restart: the old
+# card is let go, and the next session mounts the new one.
+state='card put into TF2 after the start'
+reset
+: > /tmp/tf2-opens
+expect ''
+[ "$status" -eq 0 ]
+[ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ]
+[ ! -s /tmp/sleep.log ]
+state='card put into TF2, the old card is busy'
+reset
+: > /tmp/tf2-opens
+: > /tmp/card-busy
+expect 'PRESS RESET TO CONTINUE'
+[ "$status" -eq 1 ]
+state='card taken out of TF2'
+rm /dev/mmcblk1
+reset
+echo /dev/mmcblk1p1 > /tmp/open-card
+: > /tmp/tf2-opens
+expect ''
+[ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ]
+echo 'ok: a changed card is used without a restart'
+
+# The vendor exFAT driver takes FAT cards too and loses files on them. Only cards
+# that are readable and not FAT may get that far.
+mknod /dev/mmcblk0p7 b 179 7
+printf '#!/bin/sh\nexec /usr/bin/cmp "$1" "$2" "$3" /tmp/first-sector "$5" "$6"\n' > /usr/local/bin/cmp
+chmod 755 /usr/local/bin/cmp
+for card in fat unreadable empty exfat; do
+	reset
+	: > /tmp/no-card
+	rm -f /tmp/first-sector
+	case "$card" in
+		fat) { printf '\353X\220mkdosfs\0\0\002\040'; head -c 498 /dev/zero; } > /tmp/first-sector ;;
+		empty) : > /tmp/first-sector ;;
+		exfat) { printf '\353v\220EXFAT   '; head -c 501 /dev/zero; } > /tmp/first-sector ;;
+	esac
+	run_session
+	grep -q '^-t vfat ' /tmp/mount.log
+	case "$card" in
+		exfat) grep -q '^-t exfat ' /tmp/mount.log ;;
+		*) ! grep -qE '^-t (auto|exfat) ' /tmp/mount.log ;;
+	esac || { echo "FAIL: $card card: $(sort -u /tmp/mount.log)" >&2; exit 1; }
+done
+rm -f /dev/mmcblk0p7 /usr/local/bin/cmp /tmp/first-sector
+echo 'ok: a FAT or unreadable card never reaches the exFAT driver'
 
 for state in ready failed; do
 	reset
@@ -630,9 +716,34 @@ run_session
 [ ! -e /tmp/update.log ] && [ ! -e /tmp/frontend.log ]
 echo 'ok: migration precedes confirmation; completion and maintenance skip it; recovery failure blocks startup'
 
+# An unfinished fast start leaves the latch set. The helper then runs again, but
+# not once it has given up, and not while the latch is clear.
+rm -f /tmp/migration-fail
+mkdir -p /usr/share/baseos/native /data/boot-pair-v2 /data/boot-native-v1
+echo installed > /data/boot-pair-v2/complete
+echo 0123abcd > /usr/share/baseos/native/generation
+printf '#!/bin/sh\ncat /tmp/latch\n' > /usr/sbin/native-health
+printf '#!/bin/sh\necho again > /tmp/migration.log\n' > /usr/sbin/baseos-boot-migrate
+chmod 755 /usr/sbin/native-health /usr/sbin/baseos-boot-migrate
+migration_runs() {
+	reset
+	slot_card
+	rm -f /tmp/migration.log
+	echo "$1" > /data/boot-native-v1/done-0123abcd
+	echo "0823f549 42535031 $2" > /tmp/latch
+	run_session
+	[ "$status" -eq 0 ] && [ -e /tmp/migration.log ]
+}
+migration_runs installed held
+migration_runs 'installed; running' held
+! migration_runs installed idle
+! migration_runs 'gave up after 3 failed attempts' held
+! migration_runs 'native boot failed health; the device stays on stock startup' held
+rm -r /usr/share/baseos/native /usr/sbin/native-health /usr/sbin/baseos-boot-migrate /data/boot-pair-v2 /data/boot-native-v1
+echo 'ok: the helper checks an unfinished fast start again until it gives up'
+
 # No dynamic loader means the /usr/lib image did not mount. Such a boot must
 # not confirm an update trial: the rollback counts exactly these boots.
-rm -f /usr/sbin/baseos-boot-migrate /tmp/migration-fail
 reset
 nextui_card
 mv /lib/ld-linux-aarch64.so.1 /tmp/loader

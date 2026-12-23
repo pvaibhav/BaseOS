@@ -1,15 +1,14 @@
 # 02. Firmware preparation, image build and flash
 
-Everything runs on macOS. Filesystem and rootfs builds happen inside
-unprivileged Docker containers, so the Mac needs no sudo, no loop mounts and no
-running handheld. Full release builds through `build-all.sh` also build the
-fast native boot loader using local tools and the `baseos-h700-mainline`
-container; see [CONTRIBUTING.md](../CONTRIBUTING.md#extra-setup-for-full-release-builds-build-allsh).
+On macOS, start Docker Desktop or OrbStack and follow the
+[release build instructions](../CONTRIBUTING.md#building).
+The build scripts run Python, the fast boot loader toolchain, and filesystem
+tools in disposable containers. No handheld, loop mounts, or sudo are required.
 
-`tools/docker-platform.sh` selects the container platform:
+`build/tools/docker-platform.sh` selects the container platform:
 
-- Steps that build or execute aarch64 device binaries (`build-tools.sh`,
-  `build-rootfs.sh`) pin `linux/arm64`.
+- Steps that build or execute aarch64 device binaries (`build/scripts/build-tools.sh`,
+  `build/scripts/build-rootfs.sh`) pin `linux/arm64`.
 - Preparation, image packing, bootlogo generation, the QEMU userspace smoke
   test and most synthetic tests pin the host CPU (`linux/amd64` on Intel Macs,
   `linux/arm64` on Apple Silicon), so they run natively.
@@ -24,9 +23,8 @@ Normal builds use the published prepared cache through `fetch-prepared.sh`.
 Preparing new inputs requires an extracted stock or StockMod `.img`; BaseOS
 does not download or unpack multipart vendor archives.
 
-`devices.json` defines eleven target profiles, including `rgsp`. Run
-`python3 tools/device_profile.py list` for the current IDs, or see the
-[device table](../CONTRIBUTING.md#building). Profiles specify model identity,
+`devices.json` defines eleven target profiles, including `rgsp`. See the
+[device table](../CONTRIBUTING.md#targets) for the current IDs. Profiles specify model identity,
 filename matching, logo dimensions, rotation and radio capabilities.
 
 Preparation validates GPT geometry and CRCs. Full stock and StockMod images
@@ -51,7 +49,7 @@ Preparation produces these files under `work/<target>/` for each target:
   SHA-256; complete GPT geometry; output hashes; preserved partition hashes;
   and logo dimensions.
 
-Paths in `manifest/harvest.list` are required unless they belong to the
+Paths in `build/manifest/harvest.list` are required unless they belong to the
 WiFi/Bluetooth sections (or the matching kernel module) and the target profile
 declares that radio absent. `source.json` records the permitted omissions. Any
 other missing file fails preparation, so BaseOS never emits a rootfs that
@@ -72,12 +70,12 @@ want:
 TARGET=rg40xxv
 FIRMWARE=/path/to/RG40XXV-...-mod-....img
 
-./prepare-stock.sh "$TARGET" "$FIRMWARE"
-./build-tools.sh                         # shared; rerun when src/ changes
-./build-rootfs.sh "$TARGET"
-./test-boot-qemu.sh "$TARGET"
-./build-image.sh "$TARGET"
-./build-update.sh "$TARGET"                # optional: the .bosupd update payload
+./build/prepare/prepare-stock.sh "$TARGET" "$FIRMWARE"
+./build/scripts/build-tools.sh                         # shared; rerun when rootfs/src/ changes
+./build/scripts/build-rootfs.sh "$TARGET"
+./tests/integration/test-boot-qemu.sh "$TARGET"
+./build/scripts/build-image.sh "$TARGET"
+./build/scripts/build-update.sh "$TARGET"                # optional: the .bosupd update payload
 ```
 
 The flashable result is `work/<target>/baseos-<target>.img`. Preparation and
@@ -87,35 +85,35 @@ build artifacts stay together in the same target directory:
 - `boot-prefix.img` and `stock-harvest.tar`: prepared StockMod inputs.
 - `rootfs.tar` and `closure-report.txt`: the assembled and checked userspace.
 - `bootlogo.bmp` and `baseos-<target>.img`: the final target-specific outputs.
-- `baseos-<target>-<version>.bosupd`: the update payload, if `build-update.sh`
+- `baseos-<target>-<version>.bosupd`: the update payload, if `build/scripts/build-update.sh`
   ran.
 
 To list removable media and then flash the image on macOS:
 
 ```sh
-./flash-card.sh "$TARGET"
-./flash-card.sh "$TARGET" diskN
+./build/deploy/flash-card.sh "$TARGET"
+./build/deploy/flash-card.sh "$TARGET" diskN
 ```
 
 The second command asks you to type a confirmation, then destroys all data on
 the selected disk. Use the whole disk identifier (`diskN`), never a partition
 such as `diskNs1`.
 
-`build-rootfs.sh` verifies the preparation hashes before assembling BusyBox,
-the target harvest, BaseOS's custom kernel modules (`build-audio-module.sh` and
-`build-usb-audio-modules.sh`), the PanVK Vulkan driver (`build-vulkan.sh`), and
+`build/scripts/build-rootfs.sh` verifies the preparation hashes before assembling BusyBox,
+the target harvest, BaseOS's custom kernel modules (`build/scripts/build-h700-modules.sh` and
+`build/scripts/build-usb-audio-modules.sh`), the PanVK Vulkan driver (`build/scripts/build-vulkan.sh`), and
 the BaseOS overlay. It generates `/etc/baseos-release` and the
 NextUI-compatible `/mnt/vendor/bin/dmenu.bin` model stub from `devices.json`.
 `BASEOS_TARGET` identifies the exact hardware, `BASEOS_DEVICE` is the frontend
 family, and `BASEOS_MODEL_STRING` is the stock-style compatibility value.
 
-`build-image.sh` reads the p2 and p5 offsets from `source.json`, not from
+`build/scripts/build-image.sh` reads the p2 and p5 offsets from `source.json`, not from
 constants. It then:
 
 - preserves p1 and p3 byte for byte
 - derives the stock-fallback [boot files](12-kernel-gzip.md), including the
   quiet-serial change and checksum in `boot0`
-- when called with `--native-release <dir>` (as `build-all.sh` does), writes
+- when called with `--native-release <dir>` (as `build/scripts/build-all.sh` does), writes
   the fast native loader files onto the card image and copies them into
   `/usr/share/baseos/native/` (plus `/etc/baseos/native-generation`) inside the
   rootfs so `.bosupd` updates carry them to existing cards too
@@ -126,9 +124,9 @@ constants. It then:
 - creates journalled ext4 filesystems that the 4.9 kernel can mount
 - creates the small FAT data partition that first boot expands
 
-Running `build-image.sh <target>` without `--native-release` builds a
-stock-loader image (useful for quick rootfs testing without the native-loader
-toolchain, though cards already running the fast native loader will reject a
+Running `build/scripts/build-image.sh <target>` without `--native-release` builds a
+stock-loader image (useful for quick rootfs testing without building the native
+loader, though cards already running the fast native loader will reject a
 `.bosupd` built without it).
 
 The build renders bootlogos per target at 480×640, 640×480, 720×480 or
@@ -141,9 +139,9 @@ the batch command requires every configured target. Target arguments select a
 subset:
 
 ```sh
-./build-stockmod.sh /path/to/firmware
-./build-stockmod.sh /path/to/firmware rg40xxv
-./build-stockmod.sh /path/to/firmware rg28xx rg40xxv rgcubexx
+./build/scripts/build-stockmod.sh /path/to/firmware
+./build/scripts/build-stockmod.sh /path/to/firmware rg40xxv
+./build/scripts/build-stockmod.sh /path/to/firmware rg28xx rg40xxv rgcubexx
 ```
 
 The command checks all matches before preparation starts. A missing image, a
@@ -194,7 +192,7 @@ incorrect primary or backup GPT data, incorrect partition names, truncation,
 ambiguous firmware matches and required-file omissions:
 
 ```sh
-./test-prepare-stock.sh
+./tests/integration/test-prepare-stock.sh
 ```
 
 QEMU validates generic userspace plumbing, not the vendor kernel or hardware.
@@ -204,9 +202,9 @@ coverage.
 ## 5. Flash and optional device validation
 
 ```sh
-./flash-card.sh rg40xxv             # list removable candidates
-./flash-card.sh rg40xxv diskN       # typed confirmation, write, eject
-./validate-on-device.sh rg40xxv DEVICE_IP   # optional post-boot validation
+./build/deploy/flash-card.sh rg40xxv             # list removable candidates
+./build/deploy/flash-card.sh rg40xxv diskN       # typed confirmation, write, eject
+./build/deploy/validate-on-device.sh rg40xxv DEVICE_IP   # optional post-boot validation
 ```
 
 The flasher refuses internal and synthesised disks, and disks smaller than the

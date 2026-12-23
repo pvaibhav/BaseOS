@@ -14,21 +14,25 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-CONTRACT = HERE.parent / "evidence/compatibility.json"
-PANEL_CONTRACT = HERE / "panel-contract.json"
+BOOT = ROOT / "bootloader"
+BOOT_NATIVE = BOOT / "native"
+BOOT_SPL = BOOT / "spl"
+CONTRACT = BOOT / "contracts/compatibility.json"
+PANEL_CONTRACT = BOOT_NATIVE / "panel-contract.json"
 LIVE_TARGETS = {"rg34xxsp", "rg40xxv"}
 FIRMWARE_INPUTS = [
-    HERE / name for name in ("build.py", "entry32.S", "loader.c", "runtime.c",
+    BOOT_NATIVE / name for name in ("build.py", "entry32.S", "loader.c", "runtime.c",
                             "kernel-trace64.S", "check-entry64.c", "kernel-fault64.S",
                             "monitor-probe64.S", "initcall64.S", "panel-probe.h", "panel-contract.json",
                             "boot-logo-file.h", "boot-logo-pixels.h", "build-display.py", "early-display.c",
                             "display-engine.json", "display-handoff.json", "panel-init.json", "panel-spi9.h",
                             "lz4-stream.c", "lz4-stream.h", "vendor-handoff.json", "derive-handoff.py")
 ] + [
-    HERE.parent / "spl" / name for name in
+    BOOT_SPL / name for name in
     ("native-handoff.h", "native-logo.h", "native-display.h", "native-panel.h", "native-boot.c", "native-cache.c",
      "native-cache-off.S", "dram-select.c")
-] + [ROOT / "devices.json", ROOT / "tools/device_profile.py", ROOT / "tools/fdt_edit.py"]
+] + [ROOT / "devices.json", ROOT / "build/tools/device_profile.py", ROOT / "build/tools/fdt_edit.py",
+     BOOT / "lib/lz4_frame.py", BOOT / "lib/toolchain.py"]
 
 
 def sha(data):
@@ -65,57 +69,8 @@ def toc_items(package):
     return items
 
 
-def prepared_inputs(target, contract):
-    directory = ROOT / "work" / target
-    image_path = directory / "boot-prefix.img"
-    with image_path.open("rb") as stream:
-        prefix = stream.read(1024 * 1024)
-        assert prefix[512:520] == b"EFI PART"
-        header = bytearray(prefix[512:1024])
-        header_size, header_crc = struct.unpack_from("<II", header, 12)
-        assert 92 <= header_size <= 512
-        struct.pack_into("<I", header, 16, 0)
-        assert zlib.crc32(header[:header_size]) == header_crc
-        table_lba, count, entry_size = struct.unpack_from("<QII", prefix, 584)
-        assert 3 <= count <= 128 and entry_size == 128
-        table = prefix[table_lba * 512:table_lba * 512 + count * entry_size]
-        assert len(table) == count * entry_size
-        assert zlib.crc32(table) == struct.unpack_from("<I", prefix, 600)[0]
-        partitions = []
-        for index in range(count):
-            entry = table[index * entry_size:(index + 1) * entry_size]
-            if any(entry[:16]):
-                first, last = struct.unpack_from("<QQ", entry, 32)
-                partitions.append({"number": index + 1,
-                                   "name": entry[56:128].decode("utf-16-le").rstrip("\0"),
-                                   "first_lba": first, "last_lba": last})
-        env_entry = table[2 * entry_size:3 * entry_size]
-        assert env_entry[56:128].decode("utf-16-le").rstrip("\0") == "env"
-        env_first, env_last = struct.unpack_from("<QQ", env_entry, 32)
-        assert (env_last - env_first + 1) * 512 >= 131072
-        stream.seek(env_first * 512)
-        env = stream.read(131072)
-    assert len(env) == 131072
-    assert zlib.crc32(env[4:]) == struct.unpack_from("<I", env)[0]
-    boot0 = prefix[8192:8192 + 65536]
-    assert sha(boot0) == contract["boot0_sha256"]
-    candidates = []
-    for candidate in contract["dram_candidates"]:
-        offset = int(candidate["offset"], 0)
-        words = struct.pack("<32I", *(int(word, 0) for word in candidate["words"]))
-        assert boot0[offset:offset + 128] == words
-        candidates.append({"offset": candidate["offset"], "type": candidate["type"],
-                           "clock_mhz": candidate["clock_mhz"], "sha256": sha(words)})
-    return {"source_image": str(image_path.relative_to(ROOT)),
-            "source_image_bytes": image_path.stat().st_size,
-            "source_image_sha256": file_sha(image_path),
-            "extents": {"prefix.bin": {"offset": 0, "bytes": len(prefix), "sha256": sha(prefix)},
-                        "boot0.bin": {"offset": 8192, "bytes": len(boot0), "sha256": sha(boot0)},
-                        "env.bin": {"offset": env_first * 512, "bytes": len(env), "sha256": sha(env)}},
-            "gpt_header_crc_valid": True, "gpt_table_crc_valid": True,
-            "environment_crc_valid": True, "partitions": partitions,
-            "dram_candidates": candidates}, {
-                "prefix.bin": prefix, "boot0.bin": boot0, "env.bin": env}
+sys.path.insert(0, str(BOOT_NATIVE))
+from prepared_inputs import prepared_inputs  # noqa: E402
 
 
 def inventory_for(target, output, compatibility, resume, prepared_only=False):
@@ -191,7 +146,7 @@ def check_artifact(target, inventory, directory, contract, panel):
     generated = (directory / "native-generated.h").read_text()
     assert re.search(rf"^#define BASEOS_PANEL_RULE {rule}$", generated, re.M)
     assert re.search(rf"^#define BASEOS_PANEL_PULL_UP {int(panel['pull_up'])}$", generated, re.M)
-    profile_spec = importlib.util.spec_from_file_location("fleet_device_profiles", ROOT / "tools/device_profile.py")
+    profile_spec = importlib.util.spec_from_file_location("fleet_device_profiles", ROOT / "build/tools/device_profile.py")
     profiles = importlib.util.module_from_spec(profile_spec)
     profile_spec.loader.exec_module(profiles)
     profile = profiles.get_profile(target)
@@ -213,9 +168,9 @@ def check_artifact(target, inventory, directory, contract, panel):
                          "BASEOS_LOGO_WIDTH": logo["width"], "BASEOS_LOGO_HEIGHT": logo["height"],
                          "BASEOS_LOGO_RAM_END_OFFSET": logo["framebuffer_from_ram_end"]}.items():
         assert re.search(rf"^#define {macro} {value}u$", generated, re.M), (target, macro)
-    assert (directory / "native-logo.h").read_bytes() == (HERE.parent / "spl/native-logo.h").read_bytes()
-    assert (directory / "native-display.h").read_bytes() == (HERE.parent / "spl/native-display.h").read_bytes()
-    handoff_contract = json.loads((HERE / "display-handoff.json").read_text())
+    assert (directory / "native-logo.h").read_bytes() == (BOOT_SPL / "native-logo.h").read_bytes()
+    assert (directory / "native-display.h").read_bytes() == (BOOT_SPL / "native-display.h").read_bytes()
+    handoff_contract = json.loads((BOOT_NATIVE / "display-handoff.json").read_text())
     assert handoff_contract["version"] == 1
     handoff = handoff_contract["models"][target]
     assert handoff["package_sha256"] == manifest["package_sha256"]
@@ -225,8 +180,8 @@ def check_artifact(target, inventory, directory, contract, panel):
         assert re.search(rf"^#define BASEOS_DISPLAY_{name.upper()} 0x{handoff[name]:x}u$", generated, re.M)
     tables = manifest["early_display_tables"]
     assert (tables["target"], tables["generation"], tables["runs_in"]) == (target, manifest["generation"], "a32-loader")
-    assert tables["engine_contract_sha256"] == file_sha(HERE / "display-engine.json")
-    assert tables["panel_contract_sha256"] == file_sha(HERE / "panel-init.json")
+    assert tables["engine_contract_sha256"] == file_sha(BOOT_NATIVE / "display-engine.json")
+    assert tables["panel_contract_sha256"] == file_sha(BOOT_NATIVE / "panel-init.json")
     assert tables["vendor_dtb_sha256"] == manifest["kernel_dtb_sha256"]
     assert tables["tables_sha256"] == file_sha(directory / "early-display-operations.h")
     assert tables["hardware_qualified"] is False
@@ -236,13 +191,15 @@ def check_artifact(target, inventory, directory, contract, panel):
     assert sha(firmware) == manifest["firmware_sha256"]
     assert [(r["name"], r["destination"]) for r in manifest["firmware_regions"]] == [
         ("monitor", 0x48000000), ("dtbo", 0x4a100000), ("dtb", 0x4a200000),
-        ("loader", 0x4a000000), ("panel-streams", 0x4a302000)]
+        ("loader", 0x4a000000), ("panel-streams", 0x4a302000), ("logo-default", 0x4a304000)]
     offset = 0
     for region in manifest["firmware_regions"]:
         if region["name"] == "loader":
             payload = (directory / "loader.bin").read_bytes()
         elif region["name"] == "panel-streams":
             payload = (directory / "panel-streams.bin").read_bytes()
+        elif region["name"] == "logo-default":
+            payload = (directory / "logo-default.lz4").read_bytes()
         else:
             payload = toc[region["name"]]
         assert region["offset"] == offset
@@ -313,7 +270,7 @@ def main():
             inventory, provenance = inventory_for(target, output, compatibility, args.resume, args.prepared_only)
             directory = output / "loaders" / target
         if not directory.exists():
-            run([HERE / "build.py", target, inventory, directory], output / "logs" / (target + ".build.log"))
+            run([BOOT_NATIVE / "build.py", target, inventory, directory], output / "logs" / (target + ".build.log"))
         else:
             assert (args.resume or args.release_root) and (directory / "manifest.json").is_file(), "partial build needs a fresh output"
         panel = panel_contract["models"][target]

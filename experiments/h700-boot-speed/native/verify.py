@@ -13,7 +13,8 @@ import capstone as c
 import unicorn as u
 from unicorn import arm_const as a
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "bootloader/lib"))
 import fdt
 
 
@@ -697,9 +698,9 @@ def verify(directory, inventory, spl=None, prepared_source=False):
         live_allowed = allowed | {key for key in live_properties if "/disp@" in key[0] and key[1].startswith(("boot_disp", "boot_fb"))}
         live_changed = {key for key in live_properties.keys() | properties.keys() if live_properties.get(key) != properties.get(key)}
         assert live_changed <= live_allowed, live_changed - live_allowed
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "variant-survey"))
+    sys.path.insert(0, str(ROOT / "bootloader/contracts"))
     import importlib.util
-    spec = importlib.util.spec_from_file_location("native_bindings", Path(__file__).resolve().parents[1] / "variant-survey/fdt-contract.py")
+    spec = importlib.util.spec_from_file_location("native_bindings", ROOT / "bootloader/contracts/fdt-contract.py")
     binding = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(binding)
     for index, name in enumerate(binding.DRAM_PROPERTIES):

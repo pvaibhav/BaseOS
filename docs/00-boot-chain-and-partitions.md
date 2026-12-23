@@ -82,7 +82,7 @@ GUIDs. BaseOS shifts them down one slot; it does not rename them.
   `work/<target>/source.json` records the source name and hash, the geometry,
   the prefix hash and the preserved-region hashes. The image starts from this
   prefix, and the build then regenerates both GPTs for the smaller target size
-  (see `tools/mkgpt.py` in [02](02-image-build-and-flash.md)).
+  (see `build/tools/mkgpt.py` in [02](02-image-build-and-flash.md)).
 - `bootdelay=0` is already set, so U-Boot has no key-press window to shorten.
 
 ### The env partition (p3) cmdline
@@ -128,14 +128,14 @@ four things.
 
 BaseOS images replace that ramdisk with an empty archive. The kernel finds no
 `/init` in it, mounts `root=/dev/mmcblk0p5` read-only and runs the `/init` of
-the root filesystem. If ext4 recorded filesystem errors, `rcS` runs `e2fsck -y`
+the root filesystem. If ext4 recorded filesystem errors, `baseos-init` runs `e2fsck -y`
 once and logs the result while leaving `/` mounted read-only. Writable runtime
 state lives on RAM-backed tmpfs (`/run`, `/tmp`, `/var`) and persistent
 `/data`. See [boot files](12-kernel-gzip.md).
 
 A card installed by release 1.3.0 or earlier boots through the vendor initramfs
-until its first update migrates it (which hands `rcS` a writable root, and
-`rcS` leaves it alone). The root filesystem must therefore satisfy both paths:
+until its first update migrates it (which hands `baseos-init` a writable root, and
+`baseos-init` leaves it alone). The root filesystem must therefore satisfy both paths:
 
 - The root ext4 must have a journal. The initramfs mounts with `data=ordered`,
   and on a filesystem without a journal the kernel rejects that option with
@@ -147,7 +147,7 @@ until its first update migrates it (which hands `rcS` a writable root, and
   ship `/init` as a script that runs BusyBox init. See
   [01](01-rootfs-and-init.md).
 - The image needs static `/dev/console` and `/dev/null` nodes. Without the
-  initramfs, `/dev` is the root filesystem's own directory until `rcS` mounts
+  initramfs, `/dev` is the root filesystem's own directory until `baseos-init` mounts
   devtmpfs.
 
 ## 3. ext4 feature policy for the 4.9 BSP kernel
@@ -162,12 +162,12 @@ rootfs slots and `UDISK`, with:
 
 The build keeps a journal and disables these optional features for
 compatibility with the vendor BSP kernel. Keep this feature mask aligned with
-`build-image.sh`. If you change it, test the resulting filesystem with the
+`build/scripts/build-image.sh`. If you change it, test the resulting filesystem with the
 target's vendor kernel.
 
 `/proc/config.gz` on the device confirms these kernel config points:
 
-- `CONFIG_DEVTMPFS=y` is set but `CONFIG_DEVTMPFS_MOUNT` is not. So `rcS`
+- `CONFIG_DEVTMPFS=y` is set but `CONFIG_DEVTMPFS_MOUNT` is not. So `baseos-init`
   mounts devtmpfs itself, and the image includes static `/dev/console` and
   `/dev/null` nodes as a fallback.
 - `CONFIG_FRAMEBUFFER_CONSOLE` is not set, so the kernel has no text console
@@ -183,7 +183,7 @@ vendor kernel's built-in drivers.
 
 | module | role | notes |
 |---|---|---|
-| `mali_kbase.ko` | Mali-G31 GPU (`/dev/mali0`) | harvested from vendor; debug data stripped during build; loaded in background during `rcS` |
+| `mali_kbase.ko` | Mali-G31 GPU (`/dev/mali0`) | harvested from vendor; debug data stripped during build; loaded in background during `baseos-init` |
 | `8821cs.ko` | RTL8821CS Wi-Fi (SDIO) | harvested from vendor; firmware embedded in module; loaded async after 3.8 s |
 | `rtl_btlpm.ko` | RTL8821C Bluetooth low-power handshake | harvested from vendor; loaded in radio subshell |
 | `h700_speaker_amp.ko` | Speaker and headphone pop repair | built from source against vendor kernel; loaded before audio starts |
@@ -197,7 +197,7 @@ Bluetooth controller firmware lives at `/lib/firmware/rtlbt/` (`rtlbt_fw`,
 
 ## 5. Regenerating the GPT for a different image size
 
-`tools/mkgpt.py` reads the primary GPT from the copied `boot-prefix.img` and
+`build/tools/mkgpt.py` reads the primary GPT from the copied `boot-prefix.img` and
 then does the following:
 
 - keeps every partition's name, type GUID and unique GUID, and the p1–p5 start

@@ -57,9 +57,9 @@ image-sha256=<sha256 of decompressed rootfs image>
 native-generation=<64-hex-char SHA-256, present on native-loader builds>
 ```
 
-The rootfs bytes come from the image that `build-image.sh` builds. The manifest
+The rootfs bytes come from the image that `build/scripts/build-image.sh` builds. The manifest
 hash checks the integrity of the decompressed image. Payloads are not signed.
-`build-all.sh` also prints download-file checksums for the release page.
+`build/scripts/build-all.sh` also prints download-file checksums for the release page.
 
 `native-generation` ties a rootfs build to the exact fast native boot loader it
 carries (stored in `/etc/baseos/native-generation` and
@@ -132,7 +132,7 @@ confirmation, go to `baseos-boot.log`; see [boot I/O](10-boot-io-audit.md).
 
 ## 5. Trial and rollback
 
-`rcS` calls `baseos-update boot-check` before starting the frontend. The check
+`baseos-init` calls `baseos-update boot-check` before starting the frontend. The check
 increments an open trial's attempt count and flips back on the third boot that
 reaches it without confirmation. `frontend-session` confirms the trial when the
 session starts, even with no frontend installed, and then removes the trial
@@ -157,8 +157,8 @@ loss during the primary GPT write can still leave inconsistent metadata.
 ## 6. Build and validation
 
 ```sh
-./build-image.sh rg40xxv
-./build-update.sh rg40xxv
+./build/scripts/build-image.sh rg40xxv
+./build/scripts/build-update.sh rg40xxv
 ```
 
 The payload filename uses `VERSION`, and the build identity comes from
@@ -167,7 +167,7 @@ rootfs before packaging.
 
 - `tests/test-gpt-slot.sh`: layout, slot arithmetic, flips and invalid geometry.
 - `tests/test-update-apply.sh`: selection, rejection, integrity and trial behavior.
-- `test-update-roundtrip.sh <target>`: real payload application to a copied image.
+- `tests/integration/test-update-roundtrip.sh <target>` (`make test-image TARGET=<target>`): real payload application to a copied image.
 
 Hardware validation covers RG40XX V slot switching, `/data` persistence and
 trial confirmation. Failed-trial rollback and Windows volume visibility need

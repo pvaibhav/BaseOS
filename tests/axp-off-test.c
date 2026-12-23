@@ -37,7 +37,7 @@ static void no_sync(void);
 #define sleep no_sleep
 #define nanosleep no_nanosleep
 #define sync no_sync
-#include "../src/axp-off.c"
+#include "../rootfs/src/axp-off.c"
 #undef main
 #undef ioctl
 #undef open
@@ -53,6 +53,11 @@ static void no_sync(void);
 static int rw[3], writes, reads, remounts, sleeps, nanosleeps, syncs;
 static int fail_mount, short_read, supported, usb_storage, swapping, empty_table;
 static int ineffective_mount, write_error;
+static unsigned char timing;
+static int timing_reads, fail_final_read;
+static enum {
+	OK, READ_ERROR, WRITE_ERROR, SHORT_WRITE, VERIFY_ERROR, IGNORED_WRITE, CHANGED_UPPER_BITS
+} timing_fault;
 static unsigned char reg_value, pwroff_en_value, irq_en_values[5], written;
 static unsigned char write_regs[32], write_vals[32];
 static const char *const points[] = { "/", "/data", "/mnt/sdcard" };
@@ -73,11 +78,18 @@ static int adapter_ioctl(int fd, unsigned long request, ...)
 		assert(t->msgs[0].addr == 0x34 && t->msgs[0].flags == 0);
 		assert(t->msgs[0].len == 1);
 		unsigned char reg = t->msgs[0].buf[0];
+		int incomplete = short_read;
 		assert(t->msgs[1].addr == 0x34 && t->msgs[1].flags == I2C_M_RD);
 		assert(t->msgs[1].len == 1);
-		if (reg == 0x27)
+		if (reg == 0x27) {
+			incomplete |= fail_final_read && syncs;
 			t->msgs[1].buf[0] = reg_value;
-		else if (reg == 0x22)
+		} else if (reg == 0x26) {
+			timing_reads++;
+			incomplete |= timing_fault == READ_ERROR ||
+				(timing_fault == VERIFY_ERROR && timing_reads == 2);
+			t->msgs[1].buf[0] = timing;
+		} else if (reg == 0x22)
 			t->msgs[1].buf[0] = pwroff_en_value;
 		else if (reg >= 0x40 && reg <= 0x44)
 			t->msgs[1].buf[0] = irq_en_values[reg - 0x40];
@@ -85,7 +97,7 @@ static int adapter_ioctl(int fd, unsigned long request, ...)
 			assert(!"unexpected I2C register read");
 		reads++;
 		va_end(args);
-		return short_read ? 1 : 2;
+		return incomplete ? 1 : 2;
 	}
 	va_end(args);
 	return 0;
@@ -102,16 +114,25 @@ static ssize_t device_write(int fd, const void *buf, size_t count)
 {
 	assert(fd == 1000 && count == 2); /* No separate register-select write. */
 	const unsigned char *bytes = buf;
-	assert(!rw[0] && !rw[1] && !rw[2]);
+	if (bytes[0] != 0x26 || syncs)
+		assert(!rw[0] && !rw[1] && !rw[2]);
 	assert(writes < 32);
 	write_regs[writes] = bytes[0];
 	write_vals[writes] = bytes[1];
 	if (bytes[0] == 0x27)
 		written = bytes[1];
 	writes++;
-	if (write_error) {
+	if (write_error || (bytes[0] == 0x26 && timing_fault == WRITE_ERROR)) {
 		errno = EIO;
 		return -1;
+	}
+	if (bytes[0] == 0x26) {
+		if (timing_fault == SHORT_WRITE) {
+			errno = 0;
+			return 1;
+		}
+		if (timing_fault != IGNORED_WRITE)
+			timing = timing_fault == CHANGED_UPPER_BITS ? bytes[1] ^ 0x80 : bytes[1];
 	}
 	return 2;
 }
@@ -192,10 +213,13 @@ static void reset(void)
 	for (int i = 0; i < 3; i++) rw[i] = 1;
 	writes = reads = remounts = sleeps = nanosleeps = syncs = 0;
 	short_read = usb_storage = swapping = empty_table = 0;
+	timing_reads = fail_final_read = 0;
+	timing_fault = OK;
 	ineffective_mount = write_error = 0;
 	fail_mount = -1;
 	supported = 1;
 	reg_value = 0x08;
+	timing = 0xB7;
 	pwroff_en_value = 0x15; /* Bit 0 set + unrelated bit 2 + bit 4 preserved by RMW */
 	for (int i = 0; i < 5; i++)
 		irq_en_values[i] = (unsigned char)(0xA0 + i);
@@ -204,28 +228,71 @@ static void reset(void)
 	memset(write_vals, 0, sizeof write_vals);
 }
 
-static void assert_poweroff_sequence(void)
+static void assert_poweroff_sequence(int timing_writes)
 {
-	/* 5 IRQ mask + 5 IRQ clear + PWROFF_EN(0x22) + SOFT_PWROFF(0x27) = 12 writes,
-	 * followed by 1 PWROFF_EN restore + 5 IRQ enable restores when the emulated
-	 * PMIC leaves the process alive after sleep(5) = 18 writes total. */
-	assert(writes == 18);
+	const unsigned char *regs = write_regs + timing_writes;
+	const unsigned char *vals = write_vals + timing_writes;
+
+	assert(writes == timing_writes + 18);
+	if (timing_writes)
+		assert(write_regs[0] == 0x26 && write_vals[0] == 0xB4);
 	for (int i = 0; i < 5; i++) {
-		assert(write_regs[i] == (unsigned char)(0x40 + i) && write_vals[i] == 0x00);
-		assert(write_regs[5 + i] == (unsigned char)(0x48 + i) && write_vals[5 + i] == 0xFF);
+		assert(regs[i] == (unsigned char)(0x40 + i) && vals[i] == 0x00);
+		assert(regs[5 + i] == (unsigned char)(0x48 + i) && vals[5 + i] == 0xFF);
 	}
-	assert(write_regs[10] == 0x22 && write_vals[10] == (unsigned char)((pwroff_en_value & ~0x01u) | 0x0Au));
-	assert(write_regs[11] == 0x27 && write_vals[11] == 0x01);
-	assert(write_regs[12] == 0x22 && write_vals[12] == pwroff_en_value);
+	assert(regs[10] == 0x22 && vals[10] == (unsigned char)((pwroff_en_value & ~0x01u) | 0x0Au));
+	assert(regs[11] == 0x27 && vals[11] == 0x01);
+	assert(regs[12] == 0x22 && vals[12] == pwroff_en_value);
 	for (int i = 0; i < 5; i++)
-		assert(write_regs[13 + i] == (unsigned char)(0x40 + i) && write_vals[13 + i] == irq_en_values[i]);
+		assert(regs[13 + i] == (unsigned char)(0x40 + i) && vals[13 + i] == irq_en_values[i]);
 	assert(written == 0x01 && nanosleeps == 1 && sleeps == 1);
 }
 
-static int run(int armed)
+static int run(char *option)
 {
-	char *args[] = { "axp-off", "--now", NULL };
-	return axp_off_main(armed ? 2 : 1, args);
+	char *args[] = { "axp-off", option, NULL };
+	return axp_off_main(option ? 2 : 1, args);
+}
+
+static void test_startup_timing(void)
+{
+	char *mixed[] = { "axp-off", "--now", "--short-press", NULL };
+	reset();
+	assert(axp_off_main(3, mixed) == 2 && reads == 0 && writes == 0);
+	assert(run("--unknown") == 2 && reads == 0 && writes == 0);
+
+	for (int value = 0; value <= 0xFF; value++) {
+		int expected_writes = (value & 3) != 0;
+		reset();
+		timing = value;
+		assert(run("--short-press") == 0 && timing == (value & 0xFC));
+		assert(writes == expected_writes);
+		assert(reads == timing_reads && timing_reads == 1 + writes);
+		assert(run("--short-press") == 0 && writes == expected_writes);
+		assert(!remounts && !syncs && !sleeps && !nanosleeps);
+	}
+
+	for (int fault = READ_ERROR; fault <= CHANGED_UPPER_BITS; fault++) {
+		reset();
+		timing_fault = fault;
+		assert(run("--short-press") == 1 && writes == (fault != READ_ERROR));
+		if (fault == SHORT_WRITE)
+			assert(errno == EIO);
+		assert(!remounts && !syncs && !sleeps && !nanosleeps);
+
+		reset();
+		timing_fault = fault;
+		assert(run("--now") == 1);
+		assert_poweroff_sequence(fault != READ_ERROR);
+	}
+
+	reset();
+	timing = 0xB4;
+	assert(run("--now") == 1 && timing_reads == 1);
+	assert_poweroff_sequence(0);
+	reset();
+	fail_final_read = 1;
+	assert(run("--now") == 1 && timing_reads == 0 && writes == 0);
 }
 
 int main(void)
@@ -250,14 +317,16 @@ int main(void)
 
 	assert(setenv("BASEOS_SYS_ROOT", "/tmp/axp-fixture", 1) == 0);
 	reset();
-	assert(run(0) == 0 && reads == 1 && writes == 0 && remounts == 0 && syncs == 0);
+	assert(run(NULL) == 0 && reads == 1 && writes == 0 && remounts == 0 && syncs == 0);
+	test_startup_timing();
 	/* An exact ro option needs no remount. An rw FAT mount whose error policy
 	 * contains "ro" must still be remounted, and must fail the verification
 	 * pass if a reported successful remount did not actually change it. */
 	reset();
 	for (int i = 0; i < 3; i++) rw[i] = 0;
-	assert(run(1) == 1 && remounts == 0);
-	assert_poweroff_sequence();
+	assert(run("--now") == 1 && remounts == 0);
+	assert(timing == 0xB4 && timing_reads == 2);
+	assert_poweroff_sequence(1);
 	reset();
 	rw[0] = rw[1] = 0;
 	assert(readonly_mounts("/proc/mounts", 0) == -1 && remounts == 0);
@@ -265,27 +334,28 @@ int main(void)
 	assert(readonly_mounts("/proc/mounts", 0) == 0);
 	for (unsigned value = 0; value < 16; value++) {
 		reset(); reg_value = value;
-		assert(run(1) == 1); /* The emulated PMIC leaves the process alive. */
-		assert_poweroff_sequence();
+		assert(run("--now") == 1); /* The emulated PMIC leaves the process alive. */
+		assert_poweroff_sequence(1);
 		assert(remounts == 3);
 	}
 	for (int i = 0; i < 3; i++) {
 		reset(); fail_mount = i;
-		assert(run(1) == 1 && writes == 0 && rw[i]);
+		assert(run("--now") == 1 && writes == 0 && rw[i]);
 	}
 	reset(); short_read = 1;
-	assert(run(1) == 1 && writes == 0 && remounts == 0 && errno == EIO);
+	assert(run("--now") == 1 && writes == 0 && remounts == 0 && errno == EIO);
 	reset(); supported = 0;
-	assert(run(1) == 1 && writes == 0 && reads == 0 && remounts == 0);
+	assert(run("--now") == 1 && writes == 0 && reads == 0 && remounts == 0);
 	reset(); usb_storage = 1;
-	assert(run(1) == 1 && writes == 0 && remounts == 0);
+	assert(run("--now") == 1 && writes == 0 && remounts == 0);
 	reset(); swapping = 1;
-	assert(run(1) == 1 && writes == 0 && remounts == 0);
+	assert(run("--now") == 1 && writes == 0 && remounts == 0);
 	reset(); empty_table = 1;
-	assert(run(1) == 1 && writes == 0);
+	assert(run("--now") == 1 && writes == 0);
 	reset(); ineffective_mount = 1;
-	assert(run(1) == 1 && writes == 0 && remounts == 3);
+	assert(run("--now") == 1 && writes == 0 && remounts == 3);
 	reset(); write_error = 1;
-	assert(run(1) == 1 && writes == 18 && sleeps == 1);
+	assert(run("--now") == 1);
+	assert_poweroff_sequence(1);
 	return 0;
 }

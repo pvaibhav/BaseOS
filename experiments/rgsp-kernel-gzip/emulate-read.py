@@ -1,4 +1,7 @@
-from emulate import *
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/emulation"))
+from uboot_emulate import *
 for name in ['boot-original.img','boot-gzip-analysis.img']:
  e=Emulator();data=(ROOT/name).read_bytes();reads=[];dev=0x4f008000
  e.hook(0x17734,lambda:dev)
