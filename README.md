@@ -62,6 +62,10 @@ for setup:
   Made for the RG35XX SP; other models are less tested.
 - **[Start-UI](https://github.com/plutoncas-spec/Start-UI):** minimalist
   frontend for classic systems up to PlayStation. RG34XX only for now.
+- **[pocket-ui](https://pocketui.xyz):** cozy box-art shelf frontend with
+  built-in emulators, one shared pause menu, HDMI TV mode, Bluetooth, RomM sync
+  and a web companion. Supports all 11 Anbernic H700 models (drop-in card ZIP
+  or ready-to-flash BaseOS images).
 - **Your own frontend:** place a glibc AArch64 binary at `System/frontend` or a
   shell script at `System/launch_frontend.sh` on your card.
 
