@@ -25,10 +25,10 @@ root = Path(sys.argv[1])
 sys.path.insert(0, str(root / "build/tools"))
 import device_profile
 
-source = (root / "rootfs/src" / "fbsplash.c").read_text(encoding="utf-8")
+source = (root / "rootfs/src" / "fb-screen.h").read_text(encoding="utf-8")
 match = re.search(r"return (rot == .*?) \? rot : 0;", source)
 if not match:
-    raise SystemExit("fbsplash.c: cannot find the rotation whitelist")
+    raise SystemExit("fb-screen.h: cannot find the rotation whitelist")
 implemented = {0} | {int(angle) for angle in re.findall(r"rot == (\d+)", match.group(1))}
 if implemented != set(device_profile.PANEL_ROTATIONS):
     raise SystemExit(

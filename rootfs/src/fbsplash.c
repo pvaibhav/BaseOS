@@ -27,26 +27,12 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#include <ft2build.h>
-#include FT_FREETYPE_H
 
-#define FONT_PATH "/usr/share/baseos/boot.ttf"
-
+#include "fb-screen.h"
+#include "fb-text.h"
 #include "fbsplash-draw.h"
 
 // --- freetype path ---------------------------------------------------------
-
-static int ft_measure(FT_Face face, const char *s, int tracking) {
-	int w = 0;
-	for (; *s; s++) {
-		if (FT_Load_Char(face, (unsigned char)*s, FT_LOAD_DEFAULT))
-			continue;
-		w += face->glyph->advance.x >> 6;
-		if (s[1])
-			w += tracking;
-	}
-	return w;
-}
 
 // Draw a line of text. Each pixel's colour is interpolated between dim and
 // bright by its position relative to reveal_x (a soft ramp), giving the
@@ -79,31 +65,6 @@ static void ft_draw(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_scre
 				int org = (tg * a + bgc * (255 - a)) / 255;
 				int orb = (tb * a + bb * (255 - a)) / 255;
 				put_pixel(fb, v, f, ax, ay, make_pixel(v, orr, org, orb));
-			}
-		}
-		pen += face->glyph->advance.x >> 6;
-		if (s[1])
-			pen += tracking;
-	}
-}
-
-static void ft_draw_overlay(uint8_t *fb, struct fb_var_screeninfo *v,
-                            struct fb_fix_screeninfo *f, FT_Face face,
-                            const char *s, int x, int baseline, int tracking,
-                            const int colour[3]) {
-	int pen = x;
-	for (; *s; s++) {
-		if (FT_Load_Char(face, (unsigned char)*s, FT_LOAD_RENDER))
-			continue;
-		FT_Bitmap *bm = &face->glyph->bitmap;
-		int gx = pen + face->glyph->bitmap_left;
-		int gy = baseline - face->glyph->bitmap_top;
-		for (unsigned row = 0; row < bm->rows; row++) {
-			for (unsigned col = 0; col < bm->width; col++) {
-				unsigned alpha = bm->buffer[row * bm->pitch + col];
-				if (alpha)
-					blend_pixel(fb, v, f, gx + (int)col, gy + (int)row,
-					            colour[0], colour[1], colour[2], alpha);
 			}
 		}
 		pen += face->glyph->advance.x >> 6;
@@ -433,87 +394,6 @@ static void render(uint8_t *fb, struct fb_var_screeninfo *vp, struct fb_fix_scre
 	}
 }
 
-// --- panel rotation --------------------------------------------------------
-//
-// The RG28XX carries its 480x640 panel turned a quarter turn and is held in
-// landscape, so an image drawn upright in framebuffer coordinates arrives on the
-// panel lying on its side. Anbernic's own bootlogo shows the convention: the
-// artwork stored in the portrait BMP is the landscape picture turned 90°
-// counter-clockwise, and the panel turns it back.
-//
-// Rather than teach every primitive about orientation, the renderer draws into
-// an off-screen buffer in *logical* coordinates — always the upright, as-held
-// geometry, so the RG28XX composes at 640x480 exactly like the RG35XX family —
-// and turns that buffer onto the framebuffer as the last step. `rot` is the
-// counter-clockwise angle of that turn, matching the vendor convention above.
-// Every other target passes 0 and takes the original path: no buffer, no copy.
-
-static int rotation_swaps_axes(int rot) { return rot == 90 || rot == 270; }
-
-// Only quarter turns are meaningful; anything else means an unrotated panel so
-// that a malformed profile can never leave a device with no splash at all.
-static int normalise_rotation(int rot) {
-	rot %= 360;
-	if (rot < 0)
-		rot += 360;
-	return rot == 90 || rot == 180 || rot == 270 ? rot : 0;
-}
-
-// Logical geometry: the physical one with its axes swapped on a quarter turn,
-// and a tightly packed stride of its own — the framebuffer's may carry padding
-// or several buffers' worth of scanout, neither of which applies off-screen.
-static void logical_geometry(const struct fb_var_screeninfo *pv,
-                             const struct fb_fix_screeninfo *pf, int rot,
-                             struct fb_var_screeninfo *lv,
-                             struct fb_fix_screeninfo *lf) {
-	*lv = *pv;
-	*lf = *pf;
-	if (rotation_swaps_axes(rot)) {
-		lv->xres = pv->yres;
-		lv->yres = pv->xres;
-	}
-	lv->xres_virtual = lv->xres;
-	lv->yres_virtual = lv->yres;
-	lf->line_length = lv->xres * (pv->bits_per_pixel / 8);
-	lf->smem_len = lf->line_length * lv->yres;
-}
-
-// Where a logical pixel lands in the framebuffer under a counter-clockwise rot.
-static void rotate_point(int rot, int lw, int lh, int lx, int ly, int *px, int *py) {
-	switch (rot) {
-		case 90:  *px = ly;              *py = lw - 1 - lx; break;
-		case 180: *px = lw - 1 - lx;     *py = lh - 1 - ly; break;
-		case 270: *px = lh - 1 - ly;     *py = lx;          break;
-		default:  *px = lx;              *py = ly;          break;
-	}
-}
-
-// Copy the logical buffer onto the framebuffer (to_fb) or seed it from the
-// framebuffer (!to_fb). Both walk logical pixels through the same mapping, so a
-// copy out after a copy in restores every byte that was not drawn over.
-static void rotate_blit(uint8_t *fb, const struct fb_var_screeninfo *pv,
-                        const struct fb_fix_screeninfo *pf, uint8_t *lbuf,
-                        const struct fb_var_screeninfo *lv,
-                        const struct fb_fix_screeninfo *lf, int rot, int to_fb) {
-	size_t bytes = pv->bits_per_pixel / 8;
-	int lw = (int)lv->xres, lh = (int)lv->yres;
-	for (int ly = 0; ly < lh; ly++) {
-		uint8_t *lrow = lbuf + (size_t)ly * lf->line_length;
-		for (int lx = 0; lx < lw; lx++) {
-			int px, py;
-			rotate_point(rot, lw, lh, lx, ly, &px, &py);
-			if (px < 0 || py < 0 || px >= (int)pv->xres || py >= (int)pv->yres)
-				continue;
-			uint8_t *p = fb + (size_t)py * pf->line_length + (size_t)px * bytes;
-			uint8_t *l = lrow + (size_t)lx * bytes;
-			if (to_fb)
-				memcpy(p, l, bytes);
-			else
-				memcpy(l, p, bytes);
-		}
-	}
-}
-
 // Draw through the rotation layer. With rot 0 the framebuffer is touched exactly
 // as it was before rotation existed.
 static void present(uint8_t *fb, struct fb_var_screeninfo *v,
@@ -652,28 +532,6 @@ int main(int argc, char **argv) {
 #include <linux/magic.h>
 #include <sys/vfs.h>
 
-// The panel rotation is device identity, so it is read from the file the build
-// already generates for the target and model rather than from a second source of
-// truth or a new argument (the argument list is a contract — see
-// reject_options()). A file that is missing, unreadable or silent about rotation
-// means 0: every unrotated target, and any rootfs built before the key existed.
-static int panel_rotation(void) {
-	static const char key[] = "BASEOS_PANEL_ROTATION_CCW=";
-	FILE *fp = fopen("/etc/baseos-release", "r");
-	if (!fp)
-		return 0;
-	char line[160];
-	int rot = 0;
-	while (fgets(line, sizeof(line), fp)) {
-		if (strncmp(line, key, sizeof(key) - 1) == 0) {
-			rot = atoi(line + sizeof(key) - 1);
-			break;
-		}
-	}
-	fclose(fp);
-	return normalise_rotation(rot);
-}
-
 int main(int argc, char **argv) {
 	if (reject_options(argc, argv)) {
 		fprintf(stderr, "fbsplash: no options are accepted\n");
@@ -714,15 +572,7 @@ int main(int argc, char **argv) {
 	present(fb, &v, &f, panel_rotation(), prog, msg, pill);
 	msync(fb, map_len, MS_SYNC);
 
-	// Force the panel to scan out this buffer: on Allwinner disp2 "smooth boot"
-	// kernels the display can stay latched to U-Boot's logo until a pan/unblank.
-	ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
-	v.xoffset = 0;
-	v.yoffset = 0;
-	if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0) {
-		v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
-		ioctl(fd, FBIOPUT_VSCREENINFO, &v);
-	}
+	(void)fb_scanout(fd, &v, NULL);
 
 	munmap(fb, map_len);
 	close(fd);
