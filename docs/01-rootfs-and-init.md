@@ -13,7 +13,7 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
   while `/bin/sh` stays BusyBox `ash`), Dropbear, SFTP server, curl with CA
   certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
   `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-init`, `baseos-regs`,
-  `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
+  `baseos-udevd`, `baseos-refresh-calibrate`, `ewub`, and `e2fsck`.
 - Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
   `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
   `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
@@ -49,7 +49,7 @@ ABI checks, and keeps ARMHF libraries as harvested. See
 | `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences, update state, and writable cache (`/data/cache`, auto-pruned at boot if `<24 MiB` free) |
 | `/usr/lib` | Read-only squashfs image of the libraries, kernel modules and firmware |
 | `/mnt/boot` | Empty mount point for tools that mount the p2 `boot-resource` partition, such as NextUI `Bootlogo.pak` |
-| `/mnt/sdcard` | Active frontend card: usable TF2 p1, otherwise TF1 p7 |
+| `/mnt/sdcard` | Active frontend card: usable TF2 p1, otherwise TF1 p7. On an [ewub](15-ewub.md) card, the chosen TF2 partition |
 | `/mnt/SDCARD` | Compatibility symlink to `/mnt/sdcard` |
 | `/mnt/system` | Temporary read-only TF1 mount for configuration and update discovery when needed |
 | `/run`, `/tmp`, `/var`, `/dev/shm` | tmpfs runtime state |
@@ -141,10 +141,13 @@ delegates maintenance, migration, installer, trial, and respawn sessions to
    and start `native-health --sync-wake-dram` in parallel on non-MENU boots.
    Join the TF2 wait, then select USB-storage mode before mounting frontend
    storage.
-5. For normal startup (and when USB-storage preparation fails), mount usable
-   TF2 p1 or fall back to TF1 p7. Scan TF1 synchronously (mounting p7 read-only
-   at `/mnt/system` when TF2 is mounted) for `baseos.conf`, `*.bosupd`, and
-   `startup_sound.wav`. Resolve `baseos.conf` through the `/data` cache keyed by
+5. For normal startup (and when USB-storage preparation fails), mount TF1 p7
+   read-only at `/mnt/system` if a TF2 card is present, and run `ewub boot` if
+   that card is an ewub card or `baseos.conf` has a `tf2_frontends` line; see
+   [ewub](15-ewub.md). Mount the partition it chose. Without a choice, mount
+   usable TF2 p1 or fall back to TF1 p7. Scan TF1 synchronously for
+   `baseos.conf`, `*.bosupd`, and `startup_sound.wav`. Resolve `baseos.conf`
+   through the `/data` cache keyed by
    `BASEOS_BUILD`, default shadow hash, and `baseos.conf` stamp, running
    `baseos-config` synchronously on any mismatch. Run `baseos-update apply`
    synchronously if a `*.bosupd` file is present on either card, finish
@@ -158,7 +161,8 @@ delegates maintenance, migration, installer, trial, and respawn sessions to
    `baseos-udevd`, UTC `hwclock -u -s`, `baseos-wifi-init` on targets with Wi-Fi
    or Bluetooth, deferred `h700_late_usb.ko` (1.5 s) and USB audio modules (1.6 s),
    deferred `baseos-ntp` (2 s when enabled), and `/etc/init.d/dev` (2 s delay for
-   SSH/SFTP and USB adb). See [runtime notes](05-runtime-power-network.md).
+   SSH/SFTP and USB adb). USB adb starts earlier on a boot that shows an ewub
+   screen. See [runtime notes](05-runtime-power-network.md).
 
 Services that need a network do not block frontend startup. `devtmpfs` provides
 device nodes, and `baseos-udevd` populates `/run/udev/data` for input devices
@@ -172,6 +176,13 @@ Bluetooth starts D-Bus on demand.
 trial when the session starts even if no frontend is installed. In USB-storage
 mode it skips migration, waits for the gadget result, displays the storage
 status and keeps the frontend stopped.
+
+On a card set up by [ewub](15-ewub.md), the session uses only the partition
+chosen at boot while that card is inserted. `/run/ewub/partition` names the
+partition and the card's CID. If `/run/ewub/blocked` exists, the session leaves
+TF2 alone and uses TF1. If it needs a card and finds an ewub card that was not
+chosen from at boot, it runs `ewub boot` to choose. Other cards keep the order
+TF2 p1, then TF1 p7.
 
 Normal sessions retry card mounting and run pending `MinUI.zip`/`*.pakz`
 installers. They then use the first of these entry points found on the card:

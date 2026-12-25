@@ -15,6 +15,7 @@ QEMU smoke test does not prove hardware support on every target.
 | SSH/SFTP | RG40XX V | Per-target validation |
 | USB adb (`ewdbd`) | RG SP and RG28XX: `shell_v2` exit codes and split stdout/stderr, `9.2–9.3 MB/s` checksum-matched push/pull, `forward`/`reverse`, `getprop`/`logcat`/`screencap`, `tcpip 5555` refused cleanly, `soft_connect` reconnect after `adb kill-server`; config-tested across all 11 profiles | Per-target checks on remaining models |
 | USB mass storage | RG40XX V TF1 data partition; RG SP single-function MENU-held USB mass storage (physical button test, adb disabled) | Whole TF2 with real cards; Windows host check |
+| Several frontends on TF2 ([ewub](15-ewub.md)) | RG35XX SP: set up a two-partition card, ran NextUI and Slot from it, early release of A erased nothing, adb during the setup screen | Swapped cards; failed setup; USB storage with several partitions; the other ten models |
 | HDMI | RG40XX V hotplug in both directions | Per-target validation |
 | Bluetooth audio | Daemon startup | Pairing and playback |
 | A/B updates | RG40XX V slot flip, slot B boot, `/data` persistence and trial confirmation | Hardware rollback after failed boots |

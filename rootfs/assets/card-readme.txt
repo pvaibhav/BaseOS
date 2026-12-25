@@ -38,8 +38,8 @@ To install another compatible frontend:
   Base OS launches System/frontend (binary), or System/launch_frontend.sh
   if the binary is absent.
 
-Base OS detects and starts your installed frontend automatically. Keep one
-frontend per card, and never reformat this TF1 card. You can also put your
+Base OS detects and starts your installed frontend automatically. Keep only
+one on this TF1 card, and never reformat it. You can also put your
 frontend on a separate TF2 card instead — format TF2 as FAT32 for all
 frontends (NextUI also supports exFAT). Whenever a readable TF2 card is
 inserted, Base OS uses it instead of this card's data partition.
