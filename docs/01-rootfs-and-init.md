@@ -205,7 +205,6 @@ metadata.
 Slot runs with `SLOT_ROOT=/mnt/sdcard` and that working directory. You extract
 its release on a computer; BaseOS does not unpack Slot archives. Because the
 session invokes the loader, copied binaries work without an executable bit.
-BaseOS does not ship Slot's optional AGS-102 `ags-net` helper.
 
 Generic frontends run with `/mnt/sdcard` as their working directory, without
 `SLOT_ROOT`. Like Slot, the binary must target BaseOS's glibc AArch64 runtime,
