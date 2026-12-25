@@ -61,6 +61,7 @@ run_docker() {
 		tests/test-baseos-mdns.sh \
 		tests/test-baseos-udevd.sh \
 		tests/test-boot-migration.sh \
+		tests/test-ewub-boot.sh \
 		tests/test-ewub.sh \
 		tests/test-frontend-session.sh \
 		tests/test-gpt-slot.sh \

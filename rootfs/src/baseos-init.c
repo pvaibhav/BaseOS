@@ -29,6 +29,7 @@
 
 #include "init/util.h"
 #include "init/config.h"
+#include "init/ewub.h"
 #include "init/mount.h"
 #include "init/frontend.h"
 #include "init/native.h"
@@ -267,7 +268,20 @@ static int run_sysinit(void)
 
     if (!usb_storage_mode) {
         int tf1_on_sdcard = 0;
-        int card_mounted = mount_frontend_card(&tf1_on_sdcard);
+        int tf2_present = is_block_device(TF2_DISK);
+        int system_mounted = tf2_present && mount_system_card();
+        int tf1_updated = 0;
+        if (system_mounted && conf_has_frontends("/mnt/system/baseos.conf") &&
+            has_extension_file("/mnt/system", ".bosupd") &&
+            is_executable("/usr/sbin/baseos-update")) {
+            char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};
+            if (run_cmd_wait(up_argv, 0) != 0) sleep(3);
+            tf1_updated = 1;
+        }
+        char node[64] = "";
+        enum tf2_mode mode = tf2_present
+            ? ewub_select("/mnt/system/baseos.conf", node, sizeof(node)) : TF2_UNCHECKED;
+        int card_mounted = mount_frontend_card(&tf1_on_sdcard, mode, node, &system_mounted);
         char link_buf[64];
         ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
         if (ln < 0 || (size_t)ln != 11 || memcmp(link_buf, "/mnt/sdcard", 11) != 0)
@@ -276,22 +290,25 @@ static int run_sysinit(void)
         /* Scan TF1 synchronously for baseos.conf, *.bosupd, and startup_sound.wav
          * so updated credentials/headphone_pop_fix take effect immediately and
          * TF1 updates never run concurrently with a frontend. */
-        int has_upd = has_extension_file("/mnt/sdcard", ".bosupd");
+        int has_upd = !(tf1_updated && tf1_on_sdcard) &&
+            has_extension_file("/mnt/sdcard", ".bosupd");
         int has_sound = 0;
-        int system_mounted = 0;
         const char *conf_path = NULL;
         if (card_mounted && tf1_on_sdcard) {
             conf_path = "/mnt/sdcard/baseos.conf";
             has_sound = is_nonempty_file("/mnt/sdcard/startup_sound.wav");
         } else {
-            (void)mkdir("/mnt/system", 0755);
-            if (mount("/dev/mmcblk0p7", "/mnt/system", "vfat", MS_RDONLY, NULL) == 0) {
-                system_mounted = 1;
+            if (!system_mounted) system_mounted = mount_system_card();
+            if (system_mounted) {
                 conf_path = "/mnt/system/baseos.conf";
-                if (!has_upd) has_upd = has_extension_file("/mnt/system", ".bosupd");
+                if (!has_upd && !tf1_updated)
+                    has_upd = has_extension_file("/mnt/system", ".bosupd");
                 has_sound = is_nonempty_file("/mnt/system/startup_sound.wav");
             }
         }
+
+        if (!tf2_present && conf_path && conf_has_frontends(conf_path) && !is_block_device(TF2_DISK))
+            ewub_log("tf2_frontends is set but there is no TF2 card");
 
         int headphone_pop_fix = resolve_config(conf_path);
 
@@ -303,7 +320,8 @@ static int run_sysinit(void)
             write_boot_header_and_flush(
                 card_mounted ? "/mnt/sdcard/baseos-boot.log" : "/tmp/baseos-boot.log",
                 card_mounted);
-            char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};
+            char *up_argv[] = {"/usr/sbin/baseos-update", "apply",
+                               tf1_updated ? "card" : NULL, NULL};
             (void)run_cmd_wait(up_argv, 0);
         }
 

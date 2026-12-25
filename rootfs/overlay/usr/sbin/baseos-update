@@ -159,9 +159,8 @@ load_geometry() {
 	[ -n "${SLOT_SECTORS:-}" ] && [ -n "${SLOT_INACTIVE_START:-}" ]
 }
 
-# Directories that may hold payloads: the mounted content card first, then this
-# card's own FAT volume if it is not already that card (the two-card layout
-# mounts TF2 at /mnt/sdcard). Reuse baseos-init's TF1 config mount when present; a
+# Directories that may hold payloads: the mounted content card first.
+# Reuse baseos-init's TF1 config mount when present; a
 # standalone invocation mounts its own copy and cleans up only that. Sets $DIRS.
 scan_dirs() {
 	# The USB host owns card files for this whole maintenance boot, including
@@ -169,6 +168,7 @@ scan_dirs() {
 	DIRS=
 	[ ! -e /run/usb-storage-device ] || return 0
 	DIRS="$CARD"
+	[ "$1" != card ] || return 0
 	own_mount="$(awk -v device="$OWN_FAT" '$1 == device { print $2; exit }' /proc/mounts 2>/dev/null)"
 	if [ -n "$own_mount" ]; then
 		[ "$own_mount" = "$CARD" ] || DIRS="$DIRS $own_mount"
@@ -306,7 +306,7 @@ remove_payload() {
 }
 
 apply() {
-	scan_dirs
+	scan_dirs "$1"
 	# Ordinary boot: no payload anywhere. One failed glob and we are done.
 	any=0
 	for dir in $DIRS; do
@@ -472,7 +472,7 @@ remove_trial_payload() {
 	[ "$trial_version" = "${BASEOS_VERSION:-}" ] \
 		&& [ "$trial_build" = "${BASEOS_BUILD:-}" ] || return 0
 	load_geometry || return 0
-	scan_dirs
+	scan_dirs all
 	for dir in $DIRS; do
 		mountpoint -q "$dir" || continue
 		for candidate in "$dir"/*.bosupd; do
@@ -518,7 +518,7 @@ status() {
 	# boot — so this is where "I copied the file and nothing happened" gets
 	# answered. All of them are listed, because the confusing case is a stale
 	# payload sitting next to the one you actually want.
-	scan_dirs
+	scan_dirs all
 	seed_history
 	have_geometry=1
 	load_geometry || have_geometry=0
@@ -547,7 +547,7 @@ status() {
 }
 
 case "${1:-apply}" in
-	apply) apply ;;
+	apply) apply "${2:-}" ;;
 	boot-check) boot_check ;;
 	confirm) confirm ;;
 	status) status ;;
