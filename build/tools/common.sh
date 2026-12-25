@@ -5,7 +5,7 @@
 
 # Canonical list of static aarch64 binaries produced by build-tools.sh into work/tools/.
 BASEOS_UPSTREAM_TOOLS="busybox bash dropbearmulti curl sftp-server ewdbd avahi-daemon e2fsck"
-BASEOS_LOCAL_TOOLS="fbsplash gptgrow gptslot axp-off charger-wait boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate"
+BASEOS_LOCAL_TOOLS="fbsplash gptgrow gptslot axp-off charger-wait boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate ewub"
 BASEOS_TOOLS_LIST="$BASEOS_UPSTREAM_TOOLS $BASEOS_LOCAL_TOOLS"
 BASEOS_GO_IMAGE=golang:1.26-alpine
 
