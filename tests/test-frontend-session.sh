@@ -29,7 +29,7 @@ EOF
 cat > /usr/local/bin/mount <<'EOF'
 #!/bin/sh
 echo "$*" >> /tmp/mount.log
-case "$*" in *' /run/card') [ -e /tmp/tf2-opens ] ;; *) false ;; esac
+case "$*" in *' /run/card') [ -e /tmp/tf2-opens ] ;; *' /dev/mmcblk0p7 /mnt/sdcard') [ -e /tmp/tf1-opens ] && rm -f /tmp/no-card ;; *) false ;; esac
 EOF
 cat > /usr/local/bin/umount <<'EOF'
 #!/bin/sh
@@ -82,6 +82,24 @@ printf 'slot\nroot=%s\ncwd=%s\n' "$SLOT_ROOT" "$PWD" > /tmp/frontend.log
 echo 'slot stdout'
 echo 'slot stderr' >&2
 if [ -f /tmp/slot-exit ]; then exit "$(cat /tmp/slot-exit)"; fi
+EOF
+cat > /usr/sbin/ewub <<'EOF'
+#!/bin/sh
+echo "$*" >> /tmp/ewub.log
+case "$*" in
+	marked)
+		[ ! -e /tmp/ewub-exit ] || exit "$(cat /tmp/ewub-exit)"
+		[ -e /tmp/tf2-marked ]
+		;;
+	'boot /dev/null')
+		rm -f /run/ewub/partition
+		[ ! -e /tmp/ewub-boot-exit ] || exit "$(cat /tmp/ewub-boot-exit)"
+		read -r cid < /tmp/tf2-cid || exit 1
+		mkdir -p /run/ewub
+		echo "/dev/mmcblk1p2 $cid" > /run/ewub/partition
+		;;
+	*) exit 99 ;;
+esac
 EOF
 cat > /tmp/nextui-launch <<'EOF'
 #!/bin/sh
@@ -137,16 +155,16 @@ echo 'unzip stderr' >&2
 mkdir -p /mnt/sdcard/.tmp_update
 cp /tmp/installer /mnt/sdcard/.tmp_update/h700.sh
 EOF
-chmod 755 /usr/local/bin/* /usr/sbin/baseos-update /usr/bin/baseos-splash \
+chmod 755 /usr/local/bin/* /usr/sbin/baseos-update /usr/sbin/ewub /usr/bin/baseos-splash \
   /lib/ld-linux-aarch64.so.1
 chmod 644 /tmp/nextui-launch /tmp/installer /tmp/spruce-runtime /tmp/generic-launch
 
 reset() {
-	rm -rf /mnt/sdcard
+	rm -rf /mnt/sdcard /run/ewub
 	mkdir -p /mnt/sdcard /data/update
 	: > /data/update/state
 	rm -f /tmp/*.log /tmp/no-card /tmp/open-card /tmp/tf2-opens /tmp/card-busy /tmp/blkid /tmp/gpu-ready-after /tmp/slot-exit /tmp/spruce-exit /tmp/installer-exit \
-		"$EXPANSION_LOG" /tmp/generic-exit \
+		"$EXPANSION_LOG" /tmp/generic-exit /tmp/tf2-marked /tmp/tf2-cid /tmp/ewub-exit /tmp/ewub-boot-exit /tmp/tf1-opens \
 		/run/boot-frontend-exec /run/usb-storage-device \
 		/run/usb-storage-ready /run/usb-storage-failed
 	: > /dev/mali0
@@ -185,11 +203,26 @@ no_legacy_logs() {
 card_snapshot() {
 	find /mnt/sdcard -type f -exec sha256sum {} \; | sort
 }
+startup_line='^[0-9.]+ Startup: ([0-9]+\.[0-9]{2} s before Linux, )?[0-9]+\.[0-9]{2} s Linux to menu(, [0-9]+\.[0-9]{2} s total)? \((Slot|MinUI|spruceOS|custom frontend)(, after [0-9.]+ s waiting for the GPU)?(, [0-9]+\.[0-9]{2} s in ewub)?\)$'
 check_handoff_log() {
 	[ -s /run/boot-frontend-exec ]
-	grep -Eq '^[0-9.]+ Startup: ([0-9]+\.[0-9]{2} s before Linux, )?[0-9]+\.[0-9]{2} s Linux to menu(, [0-9]+\.[0-9]{2} s total)? \((Slot|MinUI|spruceOS|custom frontend)(, after [0-9.]+ s waiting for the GPU)?\)$' "$1"
+	grep -Eq "$startup_line" "$1"
 	[ "$(grep -c ' Startup: ' "$1")" -eq "$2" ]
 }
+
+for line in '9.1 Startup: 2.31 s Linux to menu (Slot)' \
+	'9.1 Startup: 2.31 s Linux to menu (Slot, 4.21 s in ewub)' \
+	'9.1 Startup: 3.41 s before Linux, 2.32 s Linux to menu, 5.73 s total (MinUI, after 0.03 s waiting for the GPU, 120.00 s in ewub)'; do
+	echo "$line" | grep -Eq "$startup_line"
+done
+for note in ' 4.21 s in ewub' ', 4.2 s in ewub' ', 4 s in ewub' ',  s in ewub' ', 4.21 s in' \
+	', 4.21 s in ewub, 4.21 s in ewub' ', 4.21 s in ewub, after 0.03 s waiting for the GPU'; do
+	if echo "9.1 Startup: 2.31 s Linux to menu (Slot$note)" | grep -Eq "$startup_line"; then
+		echo "FAIL: accepted a malformed note: $note" >&2
+		exit 1
+	fi
+done
+echo 'ok: the startup line check accepts the ewub time and rejects malformed notes'
 
 reset
 slot_card
@@ -551,6 +584,218 @@ expect ''
 [ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ]
 echo 'ok: a changed card is used without a restart'
 
+export BASEOS_TF2_CID=/tmp/tf2-cid
+for minor in 8 9 10; do mknod "/dev/mmcblk1$([ "$minor" = 8 ] || echo "p$((minor - 8))")" b 179 "$minor"; done
+mknod /dev/mmcblk0p7 b 179 7
+fail() {
+	echo "FAIL: $state: $*" >&2
+	for log in mount umount splash sleep ewub; do
+		[ ! -e "/tmp/$log.log" ] || sort "/tmp/$log.log" | uniq -c | sed "s/^/$log: /" >&2
+	done
+	exit 1
+}
+chosen() {
+	mkdir -p /run/ewub
+	echo "/dev/mmcblk1p2 $1" > /run/ewub/partition
+	echo 1234abcd > /tmp/tf2-cid
+}
+tried() {
+	want=$(printf '%s\n' "$@")
+	got=$(sed -n 's/^-t vfat .* \(\/dev\/[^ ]*\) .*/\1/p' /tmp/mount.log 2>/dev/null | awk '!seen[$0]++')
+	[ "$got" = "$want" ] || fail "tried $got, not $want"
+}
+asked_to_choose() {
+	[ "$(cat /tmp/ewub.log)" = "$(printf 'marked\nboot /dev/null')" ] || fail 'did not let ewub choose once'
+}
+
+state='chosen, not mounted'
+reset
+chosen 1234abcd
+: > /tmp/tf2-marked
+: > /tmp/no-card
+run_session
+tried /dev/mmcblk1p2
+grep -q '^-t vfat .* /dev/mmcblk1p2 /mnt/sdcard$' /tmp/mount.log || fail 'p2 not tried at /mnt/sdcard'
+[ ! -e /tmp/ewub.log ] || fail 'asked ewub'
+
+state='chosen and mounted, no frontend'
+reset
+chosen 1234abcd
+echo /dev/mmcblk1p2 > /tmp/open-card
+: > /tmp/tf2-opens
+expect 'ADD FRONTEND TO SD CARD'
+[ "$status" -eq 1 ] || fail "exit $status"
+[ ! -e /tmp/umount.log ] && [ ! -e /tmp/mount.log ] || fail 'touched a card'
+
+state='blocked, not mounted'
+for marked in no yes; do
+	reset
+	chosen 1234abcd
+	: > /run/ewub/blocked
+	: > /tmp/no-card
+	[ "$marked" = no ] || : > /tmp/tf2-marked
+	run_session
+	tried /dev/mmcblk0p7
+	[ ! -e /tmp/ewub.log ] || fail 'asked ewub'
+done
+
+state='blocked, no frontend on TF1'
+reset
+mkdir -p /run/ewub
+: > /run/ewub/blocked
+: > /tmp/tf2-marked
+: > /tmp/tf2-opens
+expect 'ADD FRONTEND TO SD CARD'
+[ ! -e /tmp/umount.log ] && [ ! -e /tmp/mount.log ] || fail 'touched a card'
+
+for recorded in nothing another; do
+	for mounted in no yes; do
+		state="recorded: $recorded, marked card, mounted: $mounted"
+		reset
+		[ "$recorded" = nothing ] || chosen 5678ef01
+		echo 1234abcd > /tmp/tf2-cid
+		: > /tmp/tf2-marked
+		: > /tmp/tf2-opens
+		if [ "$mounted" = yes ]; then
+			expect ''
+			[ "$status" -eq 0 ] || fail "exit $status"
+			[ "$(tail -n 1 /tmp/umount.log)" = /mnt/sdcard ] || fail 'kept the old card'
+		else
+			: > /tmp/no-card
+			run_session
+		fi
+		tried /dev/mmcblk1p2
+		asked_to_choose
+		echo /dev/mmcblk1p2 > /tmp/open-card
+		rm -f /tmp/no-card
+		expect 'ADD FRONTEND TO SD CARD'
+		asked_to_choose
+	done
+done
+
+for reason in 'ewub boot fails' 'ewub boot chooses nothing' 'no CID'; do
+	state="marked card, $reason"
+	reset
+	chosen 5678ef01
+	: > /tmp/tf2-marked
+	: > /tmp/no-card
+	case "$reason" in
+		'ewub boot fails') echo 1 > /tmp/ewub-boot-exit ;;
+		'ewub boot chooses nothing') echo 0 > /tmp/ewub-boot-exit ;;
+		'no CID') rm /tmp/tf2-cid ;;
+	esac
+	expect 'SD CARD CORRUPTED, PLEASE CHECK'
+	tried /dev/mmcblk0p7
+	[ "$(grep -c '^1$' /tmp/sleep.log)" -eq 15 ] || fail 'did not retry first'
+done
+
+state='chosen, another ordinary card'
+reset
+chosen 5678ef01
+: > /tmp/no-card
+run_session
+tried /dev/mmcblk1p1 /dev/mmcblk0p7
+
+state='chosen, another ordinary card, the old one mounted'
+reset
+chosen 5678ef01
+echo /dev/mmcblk1p2 > /tmp/open-card
+: > /tmp/tf2-opens
+expect ''
+[ "$status" -eq 0 ] || fail "exit $status"
+tried /dev/mmcblk1p1
+
+state='nothing recorded, ordinary card'
+reset
+: > /tmp/no-card
+run_session
+tried /dev/mmcblk1p1 /dev/mmcblk0p7
+
+tf1_tried_once() {
+	tried /dev/mmcblk0p7
+	[ "$(grep -c '^-t vfat ' /tmp/mount.log)" -eq 1 ] || fail 'tried TF1 more than once'
+	[ "$(grep -c '^1$' /tmp/sleep.log)" -eq 15 ] || fail 'did not retry first'
+}
+for code in 2 139; do
+	for mounted in no yes; do
+		state="ewub exits $code, mounted: $mounted"
+		reset
+		: > /tmp/tf2-opens
+		echo "$code" > /tmp/ewub-exit
+		echo '/dev/x: TYPE="ntfs"' > /tmp/blkid
+		[ "$mounted" = yes ] || : > /tmp/no-card
+		expect 'SD CARD CORRUPTED, PLEASE CHECK'
+		[ "$status" -eq 1 ] || fail "exit $status"
+		[ ! -e /tmp/umount.log ] || fail 'let go of a card'
+		if [ "$mounted" = yes ]; then
+			[ ! -e /tmp/mount.log ] || fail 'touched a card'
+		else
+			tf1_tried_once
+		fi
+	done
+	for frontend in no yes; do
+		state="ewub exits $code, TF1 opens, frontend: $frontend"
+		reset
+		: > /tmp/no-card
+		: > /tmp/tf1-opens
+		echo "$code" > /tmp/ewub-exit
+		if [ "$frontend" = yes ]; then
+			slot_card
+			expect ''
+			[ "$status" -eq 0 ] && grep -qx slot /tmp/frontend.log || fail 'TF1 did not start'
+			grep -q ' cannot read or choose from TF2: using TF1$' "$BOOT_LOG" || fail 'not logged'
+		else
+			expect 'SD CARD CORRUPTED, PLEASE CHECK'
+			[ "$status" -eq 1 ] || fail "exit $status"
+		fi
+		tf1_tried_once
+	done
+done
+
+state='ewub is not installed'
+reset
+: > /tmp/no-card
+mv /usr/sbin/ewub /tmp/ewub-away
+run_session
+mv /tmp/ewub-away /usr/sbin/ewub
+tried /dev/mmcblk1p1 /dev/mmcblk0p7
+
+state='mounted card with a frontend'
+reset
+slot_card
+: > /tmp/tf2-marked
+run_session
+[ "$status" -eq 0 ] && grep -qx slot /tmp/frontend.log || fail 'the frontend did not start'
+[ ! -e /tmp/ewub.log ] || fail 'asked ewub'
+
+state='chosen, TF2 taken out'
+reset
+chosen 1234abcd
+rm /dev/mmcblk1 /dev/mmcblk1p1 /dev/mmcblk1p2
+: > /tmp/no-card
+run_session
+tried /dev/mmcblk0p7
+[ ! -e /tmp/ewub.log ] || fail 'asked ewub'
+rm /dev/mmcblk0p7
+unset BASEOS_TF2_CID
+echo 'ok: only the chosen partition of the chosen card is used, and a marked card is never guessed at'
+
+state='time in ewub'
+for seconds in 4.21 ''; do
+	reset
+	slot_card
+	mkdir -p /run/ewub
+	echo "$seconds" > /run/ewub/seconds
+	run_session
+	check_handoff_log "$BOOT_LOG" 1
+	if [ -n "$seconds" ]; then
+		grep -q ' s Linux to menu (Slot, 4\.21 s in ewub)$' "$BOOT_LOG" || fail "$(cat "$BOOT_LOG")"
+	else
+		grep -q ' s Linux to menu (Slot)$' "$BOOT_LOG" || fail "$(cat "$BOOT_LOG")"
+	fi
+done
+echo 'ok: the startup line reports the time spent in ewub'
+
 # The vendor exFAT driver takes FAT cards too and loses files on them. Only cards
 # that are readable and not FAT may get that far.
 mknod /dev/mmcblk0p7 b 179 7
@@ -616,12 +861,14 @@ echo called >> /tmp/counter-calls
 echo '2.31 3.414 2.319 5.733'
 EOF
 chmod 755 /usr/sbin/boot-clock
+mkdir -p /run/ewub
+echo 4.21 > /run/ewub/seconds
 run_session
 [ "$status" -eq 0 ]
 [ "$(cat /run/boot-frontend-exec)" = 2.31 ]
 [ "$(cat /run/boot-clock-handoff)" = '2.31 3.414 2.319 5.733' ]
 check_handoff_log "$BOOT_LOG" 1
-grep -Eqx '[0-9.]+ Startup: 3\.41 s before Linux, 2\.32 s Linux to menu, 5\.73 s total \(MinUI\)' "$BOOT_LOG"
+grep -Eqx '[0-9.]+ Startup: 3\.41 s before Linux, 2\.32 s Linux to menu, 5\.73 s total \(MinUI, 4\.21 s in ewub\)' "$BOOT_LOG"
 rm /tmp/update.log
 run_session
 [ "$status" -eq 0 ]

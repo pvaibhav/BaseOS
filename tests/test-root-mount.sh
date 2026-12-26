@@ -114,6 +114,7 @@ for slot in mmcblk0p7 mmcblk1p1; do
 		setup_chroot
 		printf 'rootfs / rootfs rw 0 0\ndev /dev devtmpfs rw 0 0\n' > /tmp/ch/proc/mounts
 		cp "/tmp/$format" "/tmp/ch/dev/$slot"
+		[ "$slot" != mmcblk1p1 ] || head -c 1024 /dev/zero > /tmp/ch/dev/mmcblk1
 		run
 		tried="$(sort -u /tmp/ch/run/events | tr '\n' ' ')"
 		case "${format%%-*} $tried" in

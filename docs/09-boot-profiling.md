@@ -99,5 +99,6 @@ For performance comparisons:
 - Use the normal shutdown path so persistent filesystems are clean.
 
 `validate-on-device.sh` enforces a 2.50-second kernel-to-frontend handoff ceiling
-on all devices. See [runtime power handling](05-runtime-power-network.md) for
-shutdown integration and [boot I/O](10-boot-io-audit.md) for persistence policy.
+on all devices, not counting time spent on [ewub](15-ewub.md) screens. See
+[runtime power handling](05-runtime-power-network.md) for shutdown integration
+and [boot I/O](10-boot-io-audit.md) for persistence policy.

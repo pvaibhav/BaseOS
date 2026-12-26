@@ -78,6 +78,10 @@ transports can reach `127.0.0.1`. FunctionFS cannot bind until `ewdbd` has
 supplied its descriptors and `ep1` appears, so the script runs one bounded initial
 UDC bind loop. That loop handles boot ordering. It does not handle reconnects.
 
+When [ewub](15-ewub.md) shows a screen, it starts the script early, and the
+normal start runs it again later. A lock makes overlapping runs take turns, and a
+run that finds the gadget already bound changes nothing.
+
 ## Disconnect and reconnect
 
 On VBUS loss the vendor manager clears `usb_gadget/g1/UDC`. Rebinding cannot

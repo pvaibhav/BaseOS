@@ -3,7 +3,9 @@
 BaseOS is a small, fast operating system for Anbernic RG XX handhelds. It
 handles the hardware and starts your choice of frontend:
 [NextUI](https://nextui.loveretro.games), [Slot](https://slot-cfw.fyi),
-[spruceOS](https://spruceui.github.io), [and more](#frontends), or your own. It has no menu of its own.
+[spruceOS](https://spruceui.github.io), [and more](#frontends), or your own.
+It has no menu of its own, except an optional [picker](docs/15-ewub.md) for
+cards that hold several frontends.
 
 **[Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)** · **[Download latest release](https://github.com/pvaibhav/BaseOS/releases/latest)**
 
@@ -43,9 +45,10 @@ Startup time is measured from power-on until BaseOS starts your frontend.
 
 ## Frontends
 
-Pick one frontend per card and follow the
+Put one frontend on a card and follow the
 [Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)
-for setup:
+for setup. To keep several on one TF2 card and choose between them at startup,
+use [ewub](docs/15-ewub.md).
 
 - **[NextUI](https://nextui.loveretro.games):** official v6.15.0 and later work
   directly on BaseOS without stock-OS workarounds.
@@ -76,7 +79,8 @@ Follow the [Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-I
 for one-card and two-card setup.
 
 **Updating:** copy your model's `.bosupd` file to the root of your frontend card
-and restart. Your games, saves, and settings stay put. See the
+and restart. Your games, saves, and settings stay put. On a card with several
+frontends, use the partition that will start, or TF1. See the
 [update guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide#how-to-update-baseos)
 for details or troubleshooting with `baseos-boot.log`.
 
@@ -101,6 +105,8 @@ mdns=true
 - `headphone_pop_fix`: set to `true` to try the headphone exit-pop fix. Off by
   default because it can use more battery while awake. The speaker pop fix is
   always on.
+- `tf2_frontends`: split the TF2 card into one partition per frontend. See
+  [ewub](docs/15-ewub.md) for the full guide.
 
 ## USB access
 

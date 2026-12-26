@@ -417,6 +417,8 @@ debugging history out of them. Those belong with the experiment in
   drawing to fbdev
 - [Runtime panel refresh rate](docs/14-panel-refresh-rate.md): live LCD panel
   refresh-rate sysfs ABI, `baseos-refresh`, and visual calibration tool
+- [ewub](docs/15-ewub.md): several frontends on one TF2 card, setup, the boot
+  picker and its card format
 
 The experiments hold the measurements and architectural decisions behind major
 changes:

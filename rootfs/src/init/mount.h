@@ -298,12 +298,27 @@ static void spawn_usr_lib_readahead(void)
     _exit(0);
 }
 
-static int mount_frontend_card(int *tf1_out)
+static int mount_system_card(void)
+{
+    (void)mkdir("/mnt/system", 0755);
+    return mount("/dev/mmcblk0p7", "/mnt/system", "vfat", MS_RDONLY, NULL) == 0;
+}
+
+static int mount_frontend_card(int *tf1_out, enum tf2_mode mode, const char *node,
+                               int *system_mounted)
 {
     const char *devs[2] = {"/dev/mmcblk1p1", "/dev/mmcblk0p7"};
-    for (int i = 0; i < 2; i++) {
+    if (mode == TF2_CHOSEN) devs[0] = node;
+    if (mode == TF2_UNCHECKED && is_block_device(TF2_DISK)) return 0;
+    int first = mode == TF2_BLOCKED || mode == TF2_UNCHECKED ? 1 : 0;
+    int last = mode == TF2_CHOSEN ? 0 : 1;
+    for (int i = first; i <= last; i++) {
         if (!is_block_device(devs[i])) continue;
         *tf1_out = i;
+        if (i == 1 && *system_mounted) {
+            if (umount("/mnt/system") != 0) continue;
+            *system_mounted = 0;
+        }
         if (try_mount_card(devs[i]) == 0) return 1;
         if (is_executable("/usr/sbin/fsck.fat")) {
             char *f_argv[] = {"/usr/sbin/fsck.fat", "-a", (char *)devs[i], NULL};

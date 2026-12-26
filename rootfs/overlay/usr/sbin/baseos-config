@@ -28,7 +28,10 @@ headphone_pop_fix=false
 password=
 
 if [ -f "$CONFIG" ] && [ -r "$CONFIG" ]; then
+	bom=$(printf '\357\273\277')
 	while IFS= read -r line || [ -n "$line" ]; do
+		line=${line#"$bom"}
+		bom=
 		case "$line" in *[![:space:]]*) ;; *) continue ;; esac
 		case "${line#"${line%%[![:space:]]*}"}" in \#*) continue ;; esac
 		case "$line" in *=*) ;; *) continue ;; esac

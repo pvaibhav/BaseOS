@@ -1,9 +1,9 @@
 #!/bin/sh
-# Bring up the BaseOS USB gadget once during boot.
+# Bring up the BaseOS USB gadget during boot.
 #
 # The optional argument is `setup`; omitting it has the same effect. The script
 # composes the configfs gadget, starts ewdbd, and performs one bounded initial
-# bind. Run once by init.d/dev.
+# bind.
 #
 # This is an optional convenience and NEVER a boot dependency: there is no
 # `set -e`, every failure path exits 0 silently, and every wait is a bounded
@@ -38,13 +38,14 @@ FFS_DIR="${BASEOS_FFS_DIR:-/dev/usb-ffs/adb}"
 EWDBD="${BASEOS_EWDBD:-/usr/sbin/ewdbd}"
 STORAGE_DEVICE_FILE="${BASEOS_STORAGE_DEVICE_FILE:-/run/usb-storage-device}"
 MOUNTS="${BASEOS_PROC_MOUNTS:-/proc/mounts}"
+LOCK="${BASEOS_GADGET_LOCK:-/run/usb-gadget-adb.lock}"
 
 UDC_DIR="$SYS/class/udc"
 CONFIGFS="$SYS/kernel/config"
 GADGET="$CONFIGFS/usb_gadget/g1"
 
 # Test hook: when BASEOS_SYS_ROOT is set we are running against a fake tree, not
-# real hardware, so skip the configfs/functionfs mounts, pidof and ewdbd launch —
+# real hardware, so skip the configfs/functionfs mounts —
 # the writes into the fake gadget tree are what the test asserts. Never set
 # on-device, where these steps are all required.
 if [ -n "${BASEOS_SYS_ROOT:-}" ]; then
@@ -52,6 +53,19 @@ if [ -n "${BASEOS_SYS_ROOT:-}" ]; then
 else
 	TEST_MODE=
 fi
+START_EWDBD=1
+[ -z "$TEST_MODE" ] || START_EWDBD="${BASEOS_EWDBD:-}"
+
+take_turn() {
+	command -v flock >/dev/null 2>&1 || return 0
+	{ true >> "$LOCK"; } 2>/dev/null || return 0
+	exec 9>> "$LOCK"
+	n=0
+	while [ "$n" -lt 120 ] && ! flock -n 9 2>/dev/null; do
+		sleep 0.25 2>/dev/null || sleep 1
+		n=$((n + 1))
+	done
+}
 
 # first_udc: echo the name of the first UDC, or return 1 if none is present.
 # A single scan with no wait — callers that need to wait loop around it.
@@ -240,14 +254,14 @@ do_setup() {
 	fi
 	echo "$configuration" > "$GADGET/configs/c.1/strings/0x409/configuration" 2>/dev/null
 
-	if [ -n "$adb_enabled" ] && [ -z "$TEST_MODE" ]; then
+	if [ -n "$adb_enabled" ] && [ -n "$START_EWDBD" ]; then
 		# This minimal OS does not otherwise need loopback and may leave it
 		# down. ewdbd's adb forward/reverse tcp: transports need 127.0.0.1;
 		# bring lo up so loopback forwarding works. ewdbd itself serves only
 		# USB FunctionFS and opens no TCP listener.
 		ip link set lo up 2>/dev/null || true
 		if ! pidof ewdbd >/dev/null 2>&1; then
-			"$EWDBD" >/dev/null 2>&1 &
+			"$EWDBD" >/dev/null 2>&1 9>&- &
 		fi
 	fi
 
@@ -257,7 +271,7 @@ do_setup() {
 	bound=
 	n=0
 	while [ "$n" -lt 40 ]; do
-		if { [ -n "$TEST_MODE" ] || [ -z "$adb_enabled" ] || [ -e "$FFS_DIR/ep1" ]; } \
+		if { [ -z "$START_EWDBD" ] || [ -z "$adb_enabled" ] || [ -e "$FFS_DIR/ep1" ]; } \
 			&& echo "$udc" > "$GADGET/UDC" 2>/dev/null && gadget_is_bound; then
 			bound=1
 			break
@@ -275,7 +289,10 @@ do_setup() {
 }
 
 case "${1:-setup}" in
-	setup) do_setup ;;
+	setup)
+		take_turn
+		do_setup
+		;;
 esac
 
 exit 0
