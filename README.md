@@ -54,6 +54,9 @@ for setup:
   [my Slot fork](https://github.com/pvaibhav/slot).
 - **[spruceOS](https://spruceui.github.io):** full-featured frontend with
   optional two-card setup through its installer.
+- **[pocket-ui](https://github.com/robbyczgw-cla/pocket-ui):** browse your
+  games on a shelf of 3D boxes and pick **Continue** to resume a game.
+  Use the BaseOS card ZIP for either a one-card or two-card setup.
 - **[plorpOS](https://github.com/thwonp/plorpOS):** fast frontend with a full
   music player and a wide range of systems. For the RG SP, RG34XX SP, RG35XX H,
   RG35XX SP and RG28XX.
