@@ -132,7 +132,8 @@ int main(int argc, char **argv)
     if (argc == 4 && !strcmp(argv[1], "card")) return make_card(argv[2], !strcmp(argv[3], "marked"));
     if (argc == 3 && !strcmp(argv[1], "select")) {
         char node[64] = "";
-        enum tf2_mode mode = ewub_select(argv[2], node, sizeof(node));
+        enum tf2_mode mode = ewub_select(argv[2], conf_has_frontends(argv[2]),
+                                         node, sizeof(node));
         printf("%s%s%s\n", modes[mode], mode == TF2_CHOSEN ? " " : "",
                mode == TF2_CHOSEN ? node : "");
         return 0;
