@@ -270,8 +270,10 @@ static int run_sysinit(void)
         int tf1_on_sdcard = 0;
         int tf2_present = is_block_device(TF2_DISK);
         int system_mounted = tf2_present && mount_system_card();
+        const char *system_conf = "/mnt/system/baseos.conf";
+        int has_frontends = system_mounted && conf_has_frontends(system_conf);
         int tf1_updated = 0;
-        if (system_mounted && conf_has_frontends("/mnt/system/baseos.conf") &&
+        if (has_frontends &&
             has_extension_file("/mnt/system", ".bosupd") &&
             is_executable("/usr/sbin/baseos-update")) {
             char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};
@@ -280,7 +282,8 @@ static int run_sysinit(void)
         }
         char node[64] = "";
         enum tf2_mode mode = tf2_present
-            ? ewub_select("/mnt/system/baseos.conf", node, sizeof(node)) : TF2_UNCHECKED;
+            ? ewub_select(system_conf, has_frontends, node, sizeof(node))
+            : TF2_UNCHECKED;
         int card_mounted = mount_frontend_card(&tf1_on_sdcard, mode, node, &system_mounted);
         char link_buf[64];
         ssize_t ln = readlink("/mnt/SDCARD", link_buf, sizeof(link_buf) - 1);
@@ -300,7 +303,7 @@ static int run_sysinit(void)
         } else {
             if (!system_mounted) system_mounted = mount_system_card();
             if (system_mounted) {
-                conf_path = "/mnt/system/baseos.conf";
+                conf_path = system_conf;
                 if (!has_upd && !tf1_updated)
                     has_upd = has_extension_file("/mnt/system", ".bosupd");
                 has_sound = is_nonempty_file("/mnt/system/startup_sound.wav");

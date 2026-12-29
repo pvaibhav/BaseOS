@@ -70,10 +70,11 @@ static enum tf2_mode ewub_block(const char *why)
     return TF2_BLOCKED;
 }
 
-static enum tf2_mode ewub_select(const char *conf_path, char *node, size_t cap)
+static enum tf2_mode ewub_select(const char *conf_path, int has_frontends,
+                                 char *node, size_t cap)
 {
     int marker = tf2_marker();
-    if (marker == 0 && !conf_has_frontends(conf_path)) return TF2_ORDINARY;
+    if (marker == 0 && !has_frontends) return TF2_ORDINARY;
     if (!is_executable("/usr/sbin/ewub")) {
         if (marker != 0) return ewub_block("/usr/sbin/ewub is missing; leaving TF2 alone");
         ewub_log("/usr/sbin/ewub is missing; using TF2 as an ordinary card");
