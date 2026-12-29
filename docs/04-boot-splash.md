@@ -81,6 +81,10 @@ replacing the boot-resource artwork separately.
 | card refused, with a known format other than FAT32 or exFAT | `WRONG CARD FORMAT` | none |
 | any other card refused | `SD CARD CORRUPTED, PLEASE CHECK` | none |
 | card changed while waiting, but the old one is still busy | `PRESS RESET TO CONTINUE` | none |
+| [ewub](15-ewub.md): the `tf2_frontends` line has a mistake | `TF2_FRONTENDS IN BASEOS.CONF IS MALFORMED` | none |
+| the `tf2_frontends` sizes are too big for TF2 | `FRONTENDS DO NOT FIT ON TF2` | none |
+| formatting one ewub partition, with its name in capitals | `FORMATTING <NAME>` | none |
+| ewub setup failed | `TF2 SETUP FAILED: SEE BASEOS-BOOT.LOG` | none |
 | one-time v1.4.0 boot-pair migration | `OPTIMISING STARTUP: KEEP POWER ON` | none |
 | installing the fast native boot loader | `SPEEDING UP BOOT` | none |
 | boot areas written but not verified | `BOOT UPDATE FAILED: KEEP POWER ON` | none |
@@ -109,5 +113,6 @@ they run before the frontend and report measurable progress. Do not animate
 progress on a timer.
 
 After the charger fallback accepts a POWER hold, `baseos-splash --charger-boot`
-draws `fbsplash 100` once before normal initialization. Idle charging does not
-render. See [charger-only boot](11-charger-only-boot.md).
+draws `fbsplash 100` once before normal initialization. ewub makes the same call
+after its screens to put the logo back. Idle charging does not render. See
+[charger-only boot](11-charger-only-boot.md).

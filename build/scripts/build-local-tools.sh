@@ -9,6 +9,14 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   strip /out/fbsplash
 '
 
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
+  -v "$TOOLS":/out -v "$HERE/rootfs/src":/src:ro "$splash_image" sh -euc '
+  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -Wno-unused-function -I/src \
+    $(pkg-config --cflags freetype2) -o /out/ewub /src/ewub.c \
+    $(pkg-config --static --libs freetype2)
+  strip /out/ewub
+'
+
 # gptgrow: zero-dependency static tool that grows the last GPT partition to
 # fill the card on first boot (see rootfs/src/gptgrow.c).
 # gptslot: A/B root-slot arithmetic — derives the slot geometry from the GPT

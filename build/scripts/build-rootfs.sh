@@ -288,6 +288,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   # Interactive visual binary-search refresh-rate calibrator.
   cp /tools/baseos-refresh-calibrate "$R/usr/sbin/baseos-refresh-calibrate"
   chmod 755 "$R/usr/sbin/baseos-refresh-calibrate"
+  cp /tools/ewub "$R/usr/sbin/ewub"
+  chmod 755 "$R/usr/sbin/ewub"
   # PortMaster executes libc.so.6 directly to detect the system glibc version.
   [ ! -f "$R/usr/lib/aarch64-linux-gnu/libc.so.6" ] \
     || chmod 755 "$R/usr/lib/aarch64-linux-gnu/libc.so.6"
@@ -434,7 +436,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   find "$R/usr/bin" "$R/usr/sbin" "$R/usr/libexec" -type f | while read -r f; do
     head -c4 "$f" | grep -q "^.ELF" || continue
     case "$f" in
-      */busybox|*/bash|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-init|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;
+      */busybox|*/bash|*/dropbearmulti|*/curl|*/fbsplash|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-init|*/baseos-regs|*/baseos-udevd|*/baseos-refresh-calibrate|*/ewub|*/e2fsck) continue ;;
     esac
     check_closure "${f#"$R"}"
   done > /tmp/closure-report.txt 2>&1

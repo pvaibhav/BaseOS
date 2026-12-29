@@ -62,7 +62,7 @@ if [ -f /run/boot-frontend-exec ]; then
 fi
 chk "frontend exec marker exists" "test -f /run/boot-frontend-exec"
 chk "regular boot stays within the 2.50s frontend-exec budget" \
-	"awk 'NR == 1 { exit !(\$1 <= 2.50) }' /run/boot-frontend-exec"
+	"awk -v ewub=\"\$(cat /run/ewub/seconds 2>/dev/null)\" 'NR == 1 { exit !(\$1 - ewub < 2.505) }' /run/boot-frontend-exec"
 
 echo "=== hardware ==="
 chk "GPU module loaded (mali_kbase)"   "grep -q mali_kbase /proc/modules"

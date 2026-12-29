@@ -121,16 +121,52 @@ open_card() {
 	cmp -s -n 53 "$1" /dev/zero 11 && mount -t exfat -o rw,noatime "$1" "$2" 2>/dev/null
 }
 
+chosen_device() {
+	chosen_node= chosen_cid= current_cid=
+	[ -r /run/ewub/partition ] || return 1
+	read -r chosen_node chosen_cid < /run/ewub/partition || :
+	read -r current_cid 2>/dev/null \
+		< "${BASEOS_TF2_CID:-/sys/class/block/mmcblk1/device/cid}" || :
+	[ -n "$chosen_node" ] && [ -n "$chosen_cid" ] && [ "$chosen_cid" = "$current_cid" ] \
+		&& echo "$chosen_node"
+}
+
+card_devices() {
+	if [ -e /run/ewub/blocked ] || [ ! -b /dev/mmcblk1 ]; then
+		echo /dev/mmcblk0p7
+		return 0
+	fi
+	chosen_device && return 0
+	if command -v ewub >/dev/null 2>&1; then
+		ewub marked >/dev/null 2>&1
+		case $? in
+			0)
+				ewub boot /dev/null >/dev/null 2>&1 && chosen_device && return 0
+				return 2
+				;;
+			1) ;;
+			*) return 2 ;;
+		esac
+	fi
+	printf '%s\n' /dev/mmcblk1p1 /dev/mmcblk0p7
+}
+
 # The card should already be mounted by baseos-init; retry here covers slow cards
 # and hot re-insertion after an unmount.
 n=0
 while ! mountpoint -q "$SD" 2>/dev/null; do
 	if [ "$n" -ge 15 ]; then
+		if [ -z "$devices" ] && [ -b /dev/mmcblk0p7 ] && open_card /dev/mmcblk0p7 "$SD"; then
+			select_boot_log
+			log "cannot read or choose from TF2: using TF1"
+			break
+		fi
 		log "no card mounted after ${n}s"
 		CARD_MISSING=1
 		break
 	fi
-	for dev in /dev/mmcblk1p1 /dev/mmcblk0p7; do
+	devices=$(card_devices) || :
+	for dev in $devices; do
 		[ -b "$dev" ] && open_card "$dev" "$SD" && break
 	done
 	mountpoint -q "$SD" 2>/dev/null && break
@@ -231,6 +267,9 @@ if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
 				*) frontend_name="custom frontend" ;;
 			esac ;;
 	esac
+	ewub_note= ewub_seconds=
+	[ ! -s /run/ewub/seconds ] || read -r ewub_seconds < /run/ewub/seconds || :
+	[ -z "$ewub_seconds" ] || ewub_note=", $ewub_seconds s in ewub"
 	gpu_wait=
 	[ "$m" -eq 0 ] || gpu_wait=", after $((m / 100)).$(((m / 10) % 10))$((m % 10)) s waiting for the GPU"
 	# Keep the first handoff across respawns and record it in the readable log.
@@ -247,9 +286,9 @@ if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
 		fi
 		[ -z "$boot_uptime" ] || printf '%s\n' "$boot_uptime" > /run/boot-frontend-exec 2>/dev/null || :
 		if [ -n "$boot_total" ]; then
-			log "Startup: $(seconds "$boot_pre") s before Linux, $(seconds "$boot_post") s Linux to menu, $(seconds "$boot_total") s total ($frontend_name$gpu_wait)"
+			log "Startup: $(seconds "$boot_pre") s before Linux, $(seconds "$boot_post") s Linux to menu, $(seconds "$boot_total") s total ($frontend_name$gpu_wait$ewub_note)"
 		elif [ -n "$boot_uptime" ]; then
-			log "Startup: $(seconds "$boot_uptime") s Linux to menu ($frontend_name$gpu_wait)"
+			log "Startup: $(seconds "$boot_uptime") s Linux to menu ($frontend_name$gpu_wait$ewub_note)"
 		fi
 		start_diagnostics
 	else
@@ -280,11 +319,12 @@ fi
 if [ "$INSTALL_FAILED" -eq 1 ]; then
 	log "frontend install failed — waiting to retry"
 else
-	# The card in TF2 goes first, like at the start.
-	dev=/dev/mmcblk0p7
-	[ ! -b /dev/mmcblk1 ] || dev=/dev/mmcblk1p1
+	devices=$(card_devices) || :
+	dev=${devices%%[!a-z0-9/]*}
 	mkdir -p /run/card
-	if [ "$(mountpoint -n "$SD" 2>/dev/null)" = "$dev $SD" ]; then
+	if [ -z "$dev" ]; then
+		message="SD CARD CORRUPTED, PLEASE CHECK"
+	elif [ "$(mountpoint -n "$SD" 2>/dev/null)" = "$dev $SD" ]; then
 		message="ADD FRONTEND TO SD CARD"
 	elif open_card "$dev" /run/card; then
 		# Changed since it was mounted: let go of the old one and start over.

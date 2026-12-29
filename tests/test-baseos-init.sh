@@ -56,6 +56,18 @@ bg_line="$(grep -n 'spawn_background_services(' "$INIT_C" | tail -1 | cut -d: -f
 	&& [ "$join_line" -lt "$bg_line" ] \
 	|| fail "native-health join ($join_line) must precede expand ($expand_line), card mount ($mount_line), updater ($upd_line/$apply_line), and background services ($bg_line)"
 
+select_line="$(grep -n 'ewub_select(' "$INIT_C" | head -1 | cut -d: -f1)"
+[ "$(grep -c 'ewub_select(' "$INIT_C")" -eq 1 ] \
+	&& [ "$join_line" -lt "$select_line" ] \
+	&& [ "$upd_line" -lt "$select_line" ] \
+	&& [ "$select_line" -lt "$mount_line" ] \
+	|| fail "ewub_select ($select_line) must follow the native-health join ($join_line) and boot-check ($upd_line), and precede the card mount ($mount_line)"
+awk '/^    if \(!usb_storage_mode\) \{$/ { inside = 1 }
+	/^    \}$/ { inside = 0 }
+	/ewub_select\(/ { found = inside }
+	END { exit !found }' "$INIT_C" \
+	|| fail "ewub_select must run only outside USB storage mode"
+
 # 4. build-image.sh passes POSIX sh syntax check.
 sh -n "$HERE/build/scripts/build-image.sh" || fail "build-image.sh failed syntax check"
 

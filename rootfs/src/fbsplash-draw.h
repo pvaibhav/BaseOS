@@ -1,5 +1,5 @@
 // Low-level framebuffer pixel, shape, checkmark, and 5x7 fallback bitmap font
-// drawing primitives for fbsplash.
+// drawing primitives.
 #ifndef BASEOS_FBSPLASH_DRAW_H
 #define BASEOS_FBSPLASH_DRAW_H
 
@@ -213,17 +213,20 @@ static void draw_check(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_s
 
 // --- bitmap fallback -------------------------------------------------------
 
+static void bmp_glyph(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_screeninfo *f,
+                      int x, int y, const Glyph *g, int scale, uint32_t pixel) {
+	for (int row = 0; row < 7; row++)
+		for (int col = 0; col < 5; col++)
+			if (g->rows[row] & (1 << (4 - col)))
+				for (int sy = 0; sy < scale; sy++)
+					for (int sx = 0; sx < scale; sx++)
+						put_pixel(fb, v, f, x + col * scale + sx, y + row * scale + sy, pixel);
+}
+
 static void bmp_text(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_screeninfo *f,
                      int x, int y, const char *text, int scale, uint32_t pixel) {
-	for (const char *p = text; *p; p++, x += 6 * scale) {
-		const Glyph *g = glyph_for(*p);
-		for (int row = 0; row < 7; row++)
-			for (int col = 0; col < 5; col++)
-				if (g->rows[row] & (1 << (4 - col)))
-					for (int sy = 0; sy < scale; sy++)
-						for (int sx = 0; sx < scale; sx++)
-							put_pixel(fb, v, f, x + col * scale + sx, y + row * scale + sy, pixel);
-	}
+	for (const char *p = text; *p; p++, x += 6 * scale)
+		bmp_glyph(fb, v, f, x, y, glyph_for(*p), scale, pixel);
 }
 
 #endif /* BASEOS_FBSPLASH_DRAW_H */

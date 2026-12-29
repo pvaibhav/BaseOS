@@ -112,6 +112,13 @@ printf 'hostname=LastLine' > "$TMP/config"
 apply "$TMP/config"
 check_runtime LastLine true
 
+printf '\357\273\277hostname=First\nmdns=false\n' > "$TMP/config"
+apply "$TMP/config"
+check_runtime First false
+printf '\357\273\277# hostname=First\nmdns=false\n' > "$TMP/config"
+apply "$TMP/config"
+check_runtime rg34xxsp false
+
 name63="$(printf '%063d' 0 | tr 0 a)"
 printf 'hostname=%s\n' "$name63" > "$TMP/config"
 apply "$TMP/config"

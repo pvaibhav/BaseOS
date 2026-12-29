@@ -354,6 +354,16 @@ EOF
   no_flip "payload equals the running build"
   echo "ok: no reboot loop on the first boot after an update"
 
+  echo "== a card-only run leaves TF1 alone =="
+  mknod /dev/mmcblk0p7 b 179 7
+  stub /usr/local/bin/mount "echo \"\$*\" >> /tmp/mount.log; exit 1"
+  rm -f /tmp/mount.log
+  baseos-update apply card
+  test ! -e /tmp/mount.log || { echo "FAIL: TF1 was mounted" >&2; exit 1; }
+  baseos-update apply
+  grep -q "/dev/mmcblk0p7" /tmp/mount.log || { echo "FAIL: TF1 was not scanned" >&2; exit 1; }
+  rm /dev/mmcblk0p7 /usr/local/bin/mount
+
   echo "== a stale payload does not mask a newer one beside it =="
   # Exactly the field report: 1.0.1 and 1.0.2 both on the card. 1.0.1 sorts
   # first and is the running build, so a scan that stops at the first file

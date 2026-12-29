@@ -81,7 +81,8 @@ TF2 holds the frontend. It ignores unknown keys. The
 [README settings reference](../README.md#settings) documents the supported
 keys, defaults and value syntax.
 
-Normal boot reads the file once. USB-storage mode uses the defaults and does
+Normal boot applies these settings once. [ewub](15-ewub.md) reads the
+`tf2_frontends` line separately. USB-storage mode uses the defaults and does
 not open the exported card.
 
 After Wi-Fi gets an IPv4 address, the DHCP hook starts the static Avahi
@@ -228,7 +229,8 @@ services start; see [charger-only boot](11-charger-only-boot.md).
 
 ## 6. USB access
 
-BaseOS starts USB-only adb in the background through `/etc/init.d/dev`.
+BaseOS starts USB-only adb in the background through `/etc/init.d/dev`, or
+earlier on a boot that shows an [ewub](15-ewub.md) screen.
 Connect a data cable before power-on. After disconnecting it, restart with the
 cable connected. `/data/no-adb` disables adb.
 

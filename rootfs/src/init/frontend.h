@@ -216,6 +216,8 @@ static int run_frontend(void)
             snprintf(gwait, sizeof(gwait), ", after %d.%02d s waiting for the GPU",
                      gpu_waits / 100, gpu_waits % 100);
         }
+        char ewub_note[64];
+        ewub_startup_note(ewub_note, sizeof(ewub_note));
         char entry[512];
         if (have_clock) {
             char p2[32], r2[32], t2[32];
@@ -223,15 +225,15 @@ static int run_frontend(void)
             format_cs2(clk.post, r2, sizeof(r2));
             format_cs2(clk.total, t2, sizeof(t2));
             int n = snprintf(entry, sizeof(entry),
-                             "%s Startup: %s s before Linux, %s s Linux to menu, %s s total (%s%s)\n",
-                             up, p2, r2, t2, frontend_name, gwait);
+                             "%s Startup: %s s before Linux, %s s Linux to menu, %s s total (%s%s%s)\n",
+                             up, p2, r2, t2, frontend_name, gwait, ewub_note);
             if (n > 0) (void)append_file("/mnt/sdcard/baseos-boot.log", entry, (size_t)n);
         } else if (clk.legacy[0]) {
             char l2[32];
             format_cs2(clk.legacy, l2, sizeof(l2));
             int n = snprintf(entry, sizeof(entry),
-                             "%s Startup: %s s Linux to menu (%s%s)\n",
-                             up, l2, frontend_name, gwait);
+                             "%s Startup: %s s Linux to menu (%s%s%s)\n",
+                             up, l2, frontend_name, gwait, ewub_note);
             if (n > 0) (void)append_file("/mnt/sdcard/baseos-boot.log", entry, (size_t)n);
         }
         if (is_executable("/usr/sbin/baseos-diag") &&

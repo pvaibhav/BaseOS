@@ -6,6 +6,7 @@ SCRIPT="$HERE/rootfs/overlay/usr/sbin/usb-gadget-adb"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 : > "$TMP/mounts-empty"
+export BASEOS_GADGET_LOCK="$TMP/lock"
 
 # Build a fake /sys tree: one UDC and an (empty) configfs usb_gadget dir. On
 # macOS these are all just ordinary files/dirs, so the script's mkdir/echo
@@ -127,5 +128,68 @@ G8="$TMP/sys8/kernel/config/usb_gadget/g1"
 [ -L "$G8/configs/c.1/ffs.adb" ]
 [ ! -e "$G8/configs/c.1/mass_storage.usb0" ]
 [ "$(cat "$G8/configs/c.1/strings/0x409/configuration")" = "adb" ]
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+bound() { [ "$(cat "$1/kernel/config/usb_gadget/g1/UDC" 2>/dev/null)" = "5100000.udc-controller" ]; }
+
+build_tree "$TMP/sys9"
+BASEOS_GADGET_LOCK="$TMP/missing/lock" run_gadget "$TMP/sys9" 2> "$TMP/errors"
+bound "$TMP/sys9" || fail "no gadget without a lock file"
+[ ! -s "$TMP/errors" ] || fail "a missing lock directory printed an error"
+
+if command -v flock >/dev/null 2>&1; then
+	mkdir "$TMP/bin" "$TMP/fast"
+	real_mkdir="$(command -v mkdir)"
+	cat > "$TMP/bin/mkdir" <<-STUB
+		#!/bin/sh
+		echo "\$*" >> "$TMP/mkdirs"
+		exec "$real_mkdir" "\$@"
+	STUB
+	cat > "$TMP/bin/pidof" <<-STUB
+		#!/bin/sh
+		[ -e "$TMP/ewdbd-running" ]
+	STUB
+	cat > "$TMP/bin/ewdbd" <<-STUB
+		#!/bin/sh
+		echo started >> "$TMP/ewdbd-starts"
+		sleep 1
+		: > "$TMP/ewdbd-running"
+		: > "$TMP/ffs-overlap/ep1"
+		while [ ! -e "$TMP/ewdbd-stop" ]; do sleep 0.1; done
+	STUB
+	printf '#!/bin/sh\n' > "$TMP/fast/sleep"
+	chmod 755 "$TMP"/bin/* "$TMP/fast/sleep"
+
+	build_tree "$TMP/sys10"
+	overlapping_run() {
+		PATH="$TMP/bin:$PATH" BASEOS_SYS_ROOT="$TMP/sys10" BASEOS_FFS_DIR="$TMP/ffs-overlap" \
+			BASEOS_EWDBD="$TMP/bin/ewdbd" sh "$SCRIPT" setup
+	}
+	overlapping_run &
+	first=$!
+	overlapping_run &
+	second=$!
+	wait "$first" || fail "the first overlapping run failed"
+	wait "$second" || fail "the second overlapping run failed"
+	bound "$TMP/sys10" || fail "overlapping runs left no bound gadget"
+	[ "$(wc -l < "$TMP/ewdbd-starts")" -eq 1 ] || fail "overlapping runs started more than one ewdbd"
+	[ "$(grep -c '/usb_gadget/g1$' "$TMP/mkdirs")" -eq 1 ] || fail "both overlapping runs composed the gadget"
+	flock -n "$TMP/lock" true || fail "ewdbd kept the lock"
+	: > "$TMP/ewdbd-stop"
+
+	build_tree "$TMP/sys11"
+	flock "$TMP/lock" sh -c ': > "$1"; exec sleep 60' sh "$TMP/lock-held" &
+	holder=$!
+	n=0
+	while [ ! -e "$TMP/lock-held" ] && [ "$n" -lt 100 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	! flock -n "$TMP/lock" true || fail "the lock is not held"
+	PATH="$TMP/fast:$PATH" run_gadget "$TMP/sys11"
+	bound "$TMP/sys11" || fail "a stuck run prevented a later one"
+	kill "$holder" 2>/dev/null || :
+fi
 
 echo "usb-gadget-adb tests passed"
