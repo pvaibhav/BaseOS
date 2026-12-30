@@ -66,8 +66,6 @@ use [ewub](docs/15-ewub.md).
 - **[omega-zero](https://oauramos.github.io/omega-zero/):** a shelf of carts and
   discs for Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation.
   Made for the RG35XX SP; other models are less tested.
-- **[Start-UI](https://github.com/plutoncas-spec/Start-UI):** minimalist
-  frontend for classic systems up to PlayStation. RG34XX only for now.
 - **Your own frontend:** place a glibc AArch64 binary at `System/frontend` or a
   shell script at `System/launch_frontend.sh` on your card.
 
